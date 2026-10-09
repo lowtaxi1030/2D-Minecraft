@@ -88,8 +88,8 @@ class Player(LivingEntity):
         # 背包程式
         # 格式：{"type": "方塊名稱", "count": 數量}
         # 如果格子是空的，就直接用 None 表示
-        self.hotbar = [None] * 9  # 熱鍵列，長度為9
-        self.inventory = [None] * 27  # 主背包長度為9X3=27
+        self.hotbar = [None] * 9  # 熱鍵列，長度為 9
+        self.inventory = [None] * 27  # 主背包長度為 9X3=27
 
         self.selected_hotbar_index = 0
         # self.held_item = self.hotbar[self.selected_hotbar_index]
@@ -98,7 +98,7 @@ class Player(LivingEntity):
 
         # 掉落傷害
         self.fall_distance = 0  # 玩家從空中掉落的距離，單位是像素
-        self.safe_fall_distance = 3  # 安全掉落距離
+        self.safe_fall_distance = 4  # 安全掉落距離
 
         self.pending_drops: list[tuple[config.Item, str]] = []
 

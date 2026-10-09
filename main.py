@@ -89,15 +89,14 @@ while config.running:
         game_camera.draw_world(world_surface, mouse_pos, world)
         frame_timers["camera.draw_world"] = frame_timers.get("camera.draw_world", 0) + (time.perf_counter() - t0)
 
+        t1 = time.perf_counter()
+        for event in events:
+            ui.handle_events(event, player, mouse_pos, world, crafting_manager)
+            world.handle_event(event, keys, chunk_manager, fluid_manager)
 
         world.handle_input(mouse_buttons, mouse_pos, player, game_camera, fluid_manager, ui)
         ui.handle_input()
 
-        t1 = time.perf_counter()
-        for event in events:
-            world.handle_event(event, keys, chunk_manager, fluid_manager)
-
-            ui.handle_events(event, player, mouse_pos, world, crafting_manager)
         frame_timers["event_loop"] = frame_timers.get("event_loop", 0) + (time.perf_counter() - t1)
 
         # 更新

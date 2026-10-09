@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 import random
 from pathlib import Path
 
-GAME_VERSION = "V0.14.1.1"
+GAME_VERSION = "V0.14.1.2"
 
 # Types
 Item = dict[str, str | int]
