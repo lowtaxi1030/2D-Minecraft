@@ -1,0 +1,42 @@
+{
+    "TERRAIN_BLOCKS": [
+        {
+            "name": "grass",
+            "texture": "grass.png"
+        },
+        {
+            "name": "dirt",
+            "texture": "dirt.png"
+        },
+        {
+            "name": "stone",
+            "texture": "stone.png"
+        }
+    ],
+    "ORE_BLOCKS": [
+        {
+            "name": "coal_ore",
+            "texture": "coal_ore.png"
+        },
+        {
+            "name": "iron_ore",
+            "texture": "iron_ore.png"
+        },
+        {
+            "name": "gold_ore",
+            "texture": "gold_ore.png"
+        },
+        {
+            "name": "diamond_ore",
+            "texture": "diamond_ore.png"
+        },
+        {
+            "name": "lapis_ore",
+            "texture": "lapis_ore.png"
+        },
+        {
+            "name": "emerald_ore",
+            "texture": "emerald_ore.png"
+        }
+    ]
+}

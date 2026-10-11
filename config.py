@@ -32,7 +32,7 @@ MAP_HEIGHT = 300
 
 BASE_LINE = 80
 
-CURRENT_WORLD = ""  # 可以隨意換成任何合法名字
+CURRENT_WORLD = "parkor"  # 可以隨意換成任何合法名字
 WORLD_SEED = random.randint(0, 999999)
 BIOME_NOISE_SCALE = 700
 

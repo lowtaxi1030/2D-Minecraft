@@ -14,7 +14,6 @@ import random
 import pygame
 
 import config
-from block_definition import BlockDefinition
 from camera import Camera
 from contextes import DrawContext, EventContext, UpdateContext
 from entity import Cow, ItemEntity, Player
@@ -38,11 +37,6 @@ class BlockClick:
             int(config.BLOCK_SIZE),
             int(config.BLOCK_SIZE),
         )
-
-
-BLOCKS = {
-    **{f"{t}_sapling": BlockDefinition(f"{t}_sapling", is_passable=True) for t in config.TYPES_OF_WOOD},
-}
 
 
 class WorldManager:

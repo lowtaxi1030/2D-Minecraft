@@ -10,6 +10,9 @@ import config
 import save_manager
 import tool
 import world_manager
+
+# from blocks import register_blocks
+# from blocks.registry import BlockRegistry
 from chunk_manager import ChunkManager
 from craft_manager import CraftingManager
 from entity.player import Player
@@ -17,6 +20,9 @@ from environment_systems import EnvironmentSystems
 from fluid_manager import FluidManager
 from game_data import crafting_recipes
 from ui import ui_manager
+
+# block_registry = BlockRegistry()
+# register_blocks.register_all_blocks(block_registry)
 
 chunk_manager = ChunkManager()
 
@@ -34,7 +40,7 @@ clock = pygame.time.Clock()
 pygame.display.set_caption(f"2D Minecraft - {config.GAME_VERSION}")  # 之後放screen_text
 
 
-player = Player(0, 80)
+player = Player(0, 20)
 
 asset = asset_manager.AssetManager()
 asset.load()
@@ -129,7 +135,7 @@ while config.running:
 
         t7 = time.perf_counter()
         game_camera.draw(screen, world_surface)
-        frame_timers["camera.draw(smoothscale)"] = frame_timers.get("camera.draw(smoothscale)", 0) + (time.perf_counter() - t7)
+        frame_timers["camera.draw(scale)"] = frame_timers.get("camera.draw(scale)", 0) + (time.perf_counter() - t7)
 
         t8 = time.perf_counter()
         ui.draw(screen, player)
@@ -140,8 +146,6 @@ while config.running:
         # 不要顯示ui
         if player.dead:
             config.pause_background = screen.copy()
-
-        ui.draw(screen, player)
 
         if current_chunk != last_chunk:
             t9 = time.perf_counter()

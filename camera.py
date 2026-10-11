@@ -218,10 +218,8 @@ class Camera:
                     pygame.draw.rect(screen, tool.Colors.BLACK, block_rect, max(1, int(config.BLOCK_SIZE) // 20))
 
     def draw(self, screen: pygame.Surface, world_surface: pygame.Surface):
-        if abs(self.zoom - self._last_frame_zoom) > 0.0005:
-            scaled = pygame.transform.smoothscale(world_surface, (config.current_width, config.current_height))
-        else:
-            scaled = pygame.transform.scale(world_surface, (config.current_width, config.current_height))
+        scaled = pygame.transform.scale(world_surface, (config.current_width, config.current_height))
+
         self._last_frame_zoom = self.zoom
         screen_rect = screen.get_rect()
         screen_rect.centerx += self.offset_x
