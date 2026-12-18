@@ -63,6 +63,9 @@ class AssetManager:
         ]
 
         self.hp_images = {}
+        self.hunger_images = {}
+        self.armor_images = {}
+        self.air_images = {}
 
     def load(self):
         self._load_blocks()
@@ -163,6 +166,9 @@ class AssetManager:
                 self._load_images_from_folder(IMAGE_PATH / "ui" / "furnace"),
             )
             self.hp_images = self._load_images_from_folder(PLAYER_UI_PATH / "hp", 2.9)
+            self.hunger_images = self._load_images_from_folder(PLAYER_UI_PATH / "hunger", 2.9)
+            self.armor_images = self._load_images_from_folder(PLAYER_UI_PATH / "armor", 2.9)
+            self.air_images = self._load_images_from_folder(PLAYER_UI_PATH / "air", 2.9)
         except FileNotFoundError as e:
             sys.exit(f"找不到 ui 的圖片\n{e}")
 

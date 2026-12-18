@@ -269,6 +269,20 @@ class FluidManager:
                 return fluid_type
         return None
 
+    def get_current_at(self, world_x: int, world_y: int) -> tuple[float, float]:
+        """回傳水流對掉落物的推力方向。座標使用方塊格。"""
+        block = self._get_block(world_x, world_y)
+        if not self._is_fluid_type(block, "water"):
+            return 0.0, 0.0
+
+        if block == "water_flow":
+            return 0.0, 1.5
+
+        direction = self._get_fluid_direction("water", world_x, world_y)
+        if direction in (-1, 1):
+            return direction * 0.5, 0.0
+        return 0.0, 0.0
+
     def _get_fluid_level(self, fluid_type: str, world_x: int, world_y: int) -> int | None:
         block = self._get_block(world_x, world_y)
         if block is None:

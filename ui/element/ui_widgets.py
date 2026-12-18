@@ -279,7 +279,8 @@ class ImageTextButton(ImageButton, TextOwnerMixin):
             super().draw(screen)
 
 
-item_uis: dict[tuple[str | int, tuple[int, int]], ImageButton | Text] = {}
+item_image_uis: dict[str, ImageButton] = {}
+item_count_uis: dict[str, Text] = {}
 
 
 def draw_item(screen: pygame.Surface, assets: AssetManager, item: config.Item, center_x, center_y):
@@ -288,21 +289,21 @@ def draw_item(screen: pygame.Surface, assets: AssetManager, item: config.Item, c
     block_pos = (center_x + 1, center_y)
 
     block_cache_key = item["type"]
-    if not item_uis.get(block_cache_key):
+    if not item_image_uis.get(block_cache_key):
         block_img = assets.block(item["type"])
         block_img = pygame.transform.scale(block_img, (48, 48))
-        item_uis[block_cache_key] = ImageButton(
+        item_image_uis[block_cache_key] = ImageButton(
             name=str(block_cache_key),
             image=block_img,
             pos=block_pos,
             interaction_mode=None,
         )
     else:
-        item_uis[block_cache_key].rect.center = block_pos
+        item_image_uis[block_cache_key].rect.center = block_pos
 
     count_cache_key = item["count"]
-    if not item_uis.get(count_cache_key):
-        item_uis[count_cache_key] = Text(
+    if not item_count_uis.get(count_cache_key):
+        item_count_uis[count_cache_key] = Text(
             name=str(count_cache_key),
             pos=(count_show_x, center_y + 5),
             text=str(item["count"]),
@@ -313,7 +314,7 @@ def draw_item(screen: pygame.Surface, assets: AssetManager, item: config.Item, c
             interaction_mode=None,
         )
     else:
-        item_uis[count_cache_key].rect.topright = (count_show_x, center_y + 5)
+        item_count_uis[count_cache_key].rect.topright = (count_show_x, center_y + 5)
 
-    item_uis[block_cache_key].draw(screen)
-    item_uis[count_cache_key].draw(screen)
+    item_image_uis[block_cache_key].draw(screen)
+    item_count_uis[count_cache_key].draw(screen)

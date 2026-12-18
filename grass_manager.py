@@ -77,46 +77,15 @@ class GrassDecayManager:
             return
         self.tick_counter = 0
 
-        for chunk_x, chunk in self.chunks.items():
-            self._check_decay(chunk_x, chunk)
+        for chunk in self.chunks.values():
+            self._check_decay(chunk)
 
-    def _check_decay(self, chunk_x, chunk):
+    def _check_decay(self, chunk):
+        changed = False
         for local_x in range(config.CHUNK_WIDTH):
-            world_x = chunk_x * config.CHUNK_WIDTH + local_x
-            for world_y in range(config.MAP_HEIGHT):
-                if self._should_decay(world_x, world_y):
-                    self._set_block(world_x, world_y, "dirt")
-
-    def _should_decay(self, world_x: int, world_y: int) -> bool:
-        self_block = self._get_block(world_x, world_y)
-        if self_block != "grass":
-            return False
-
-        top_block = self._get_block(world_x, world_y - 1)
-
-        if top_block is None or top_block == "air":
-            return False
-        # 檢查是否為液體
-        is_fluid = any(top_block.endswith(fluid) for fluid in config.TYPES_OF_FLUID)
-
-        # 只要不是空氣，且是實體方塊或液體，就觸發退化
-        if is_fluid or top_block != "air":
-            return True
-
-        return False
-
-    def _get_block(self, world_x: int, world_y: int) -> str | None:
-        chunk_x = world_x // config.CHUNK_WIDTH
-        local_x = world_x % config.CHUNK_WIDTH
-
-        if chunk_x in self.chunks and 0 <= world_y < config.MAP_HEIGHT:
-            return self.chunks[chunk_x].blocks[world_y][local_x]
-        return None
-
-    def _set_block(self, world_x: int, world_y: int, block_type: str):
-        chunk_x = world_x // config.CHUNK_WIDTH
-        local_x = world_x % config.CHUNK_WIDTH
-
-        if chunk_x in self.chunks and 0 <= world_y < config.MAP_HEIGHT:
-            self.chunks[chunk_x].blocks[world_y][local_x] = block_type
-            self.chunks[chunk_x].is_dirty = True
+            for world_y in range(1, config.MAP_HEIGHT):
+                if chunk.blocks[world_y][local_x] == "grass" and chunk.blocks[world_y - 1][local_x] != "air":
+                    chunk.blocks[world_y][local_x] = "dirt"
+                    changed = True
+        if changed:
+            chunk.is_dirty = True

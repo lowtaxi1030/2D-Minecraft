@@ -12,12 +12,13 @@ if TYPE_CHECKING:
 import config
 import tool
 
-from . import death_menu, game_menu, option_menu, pause_menu, video_menu
+from . import death_menu, game_menu, home_menu, option_menu, pause_menu, video_menu
 
 
 class MenuManager:
     def __init__(self, assets: AssetManager):
         self.menus: dict = {
+            "MENU": home_menu.HomeMenu(assets),
             "PAUSE": pause_menu.PauseMenu(assets),
             "OPTION": option_menu.OptionMenu(assets),
             "VIDEO_OPTION": video_menu.VideoMenu(assets),

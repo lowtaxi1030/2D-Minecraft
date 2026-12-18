@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from asset_manager import AssetManager
+    from blocks.registry import BlockRegistry
     from chunk_manager import ChunkManager
     from environment_systems import EnvironmentSystems
     from fluid_manager import FluidManager
@@ -16,7 +17,7 @@ import pygame
 import config
 from camera import Camera
 from contextes import DrawContext, EventContext, UpdateContext
-from entity import Cow, ItemEntity, Player
+from entity import ItemEntity, Player
 from entity.entity_manager import EntityManager
 from events import DamageEvent, DeathEvent
 from game_data.block_drops import BLOCK_DROPS
@@ -40,12 +41,12 @@ class BlockClick:
 
 
 class WorldManager:
-    def __init__(self, assets: AssetManager, chunk_manager: ChunkManager, player: Player):
+    def __init__(self, assets: AssetManager, chunk_manager: ChunkManager, player: Player, block_registry: BlockRegistry):
         self.assets = assets
         self.chunk_manager = chunk_manager
+        self.block_registry = block_registry
         self.entity_manager = EntityManager()
         self.entity_manager.add(player)
-        self.entity_manager.add(Cow(-50, 60))
 
         self.last_pos = (0, 0)
         self.last_mouse_btn = -1
@@ -76,6 +77,12 @@ class WorldManager:
         ui: UI,
     ):
         self.entity_manager.handle_input()
+
+        if player.handled_item_click:
+            player.handled_item_click = False
+            self.last_mouse_btn = -1
+            self.last_pos = None
+            return
 
         # 沒有按下任何鍵，或是正在合成中
         if not any(mouse_buttons) or player.inv_type is not None:
@@ -138,7 +145,7 @@ class WorldManager:
         decayed_leaves = environment_systems.update()
 
         for world_x, world_y, leaf_type in decayed_leaves:
-            drop_item_type, drop_count = self.get_drop_item(self.get_block_base_name(leaf_type), None)
+            drop_item_type, drop_count = self.get_drop_item(leaf_type, None)
             if drop_item_type is not None and drop_count > 0:
                 self.spawn_item_entity(
                     {"type": drop_item_type, "count": drop_count},
@@ -329,8 +336,20 @@ class WorldManager:
                 if remaining == 0:
                     entity.destroy()
 
+    def get_drop_item(self, block_name: str, tool_item: config.Item | None) -> tuple[str | None, int]:
+        base_name = self.get_block_base_name(block_name)
+        try:
+            block_def = self.block_registry[base_name]
+            return block_def.get_drop_item(tool_item)
+
+        except KeyError:
+            if base_name not in BLOCK_DROPS:
+                print(f"找不到{block_name} ，請在 all_blocks.json 中新增。")
+            return self.old_get_drop_item(base_name, tool_item)
+
     @staticmethod
-    def get_drop_item(block_name: str, tool_item: config.Item | None) -> tuple[str | None, int]:
+    def old_get_drop_item(block_name: str, tool_item: config.Item | None) -> tuple[str | None, int]:
+        """過渡用函數，之後刪掉"""
         # 1. 若方塊不在 BLOCK_DROPS 中，預設掉落方塊自己本身 (數量 1)
         if block_name not in BLOCK_DROPS:
             return block_name, 1

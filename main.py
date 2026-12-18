@@ -10,9 +10,8 @@ import config
 import save_manager
 import tool
 import world_manager
-
-# from blocks import register_blocks
-# from blocks.registry import BlockRegistry
+from blocks import register_blocks
+from blocks.registry import BlockRegistry
 from chunk_manager import ChunkManager
 from craft_manager import CraftingManager
 from entity.player import Player
@@ -21,8 +20,8 @@ from fluid_manager import FluidManager
 from game_data import crafting_recipes
 from ui import ui_manager
 
-# block_registry = BlockRegistry()
-# register_blocks.register_all_blocks(block_registry)
+block_registry = BlockRegistry()
+register_blocks.register_all_blocks(block_registry)
 
 chunk_manager = ChunkManager()
 
@@ -35,6 +34,7 @@ os.environ["SDL_VIDEO_CENTERED"] = "1"
 pygame.init()
 screen = pygame.display.set_mode((config.WIDTH, config.HEIGHT), pygame.RESIZABLE)
 world_surface = pygame.Surface((config.current_width, config.current_height))
+world_surface_storage = world_surface
 clock = pygame.time.Clock()
 # screen_text = f"2D Minecraft - {config.GAME_VERSION}"
 pygame.display.set_caption(f"2D Minecraft - {config.GAME_VERSION}")  # 之後放screen_text
@@ -46,7 +46,7 @@ asset = asset_manager.AssetManager()
 asset.load()
 
 ui = ui_manager.UI(asset, player)
-world = world_manager.WorldManager(asset, chunk_manager, player)
+world = world_manager.WorldManager(asset, chunk_manager, player, block_registry)
 
 last_chunk = None
 
@@ -55,6 +55,8 @@ save.load_world(player, world)
 game_camera = camera.Camera(asset, player, chunk_manager)
 environment_systems = EnvironmentSystems(chunk_manager.chunks)
 fluid_manager = FluidManager(chunk_manager.chunks)
+for chunk_x, chunk in chunk_manager.chunks.items():
+    fluid_manager.register_chunk_fluids(chunk_x, chunk)
 
 crafting_recipes.register_recipes(crafting_manager)
 # print("Recipes registered:", len(crafting_manager.recipes))
@@ -65,6 +67,8 @@ crafting_recipes.register_recipes(crafting_manager)
 
 frame_timers = {}
 frame_count = 0
+autosave_timer = 0.0
+autosave_interval = 300.0
 
 dt = 0
 opensimplex.noise2(0, 0)  # 逼 numba 先暖機
@@ -78,18 +82,25 @@ while config.running:
 
     fps = clock.get_fps()
 
-    if config.game_state == "MENU":
-        pass
-
-    elif config.game_state == "PLAYING":
+    if config.game_state == "PLAYING":
         current_chunk = player.rect.centerx // (config.CHUNK_WIDTH * config.BLOCK_SIZE)
+        t9 = time.perf_counter()
         game_camera.update(player, fluid_manager, dt)
+        frame_timers["camera.update"] = frame_timers.get("camera.update", 0) + (time.perf_counter() - t9)
 
-        surface_width = int(config.current_width / game_camera.zoom)
-        surface_height = int(config.current_height / game_camera.zoom)
+        t10 = time.perf_counter()
+        surface_width = max(1, int(config.current_width / game_camera.zoom))
+        surface_height = max(1, int(config.current_height / game_camera.zoom))
+        storage_width, storage_height = world_surface_storage.get_size()
+        if storage_width < surface_width or storage_height < surface_height:
+            storage_width = max(storage_width, ((surface_width + 127) // 128) * 128)
+            storage_height = max(storage_height, ((surface_height + 127) // 128) * 128)
+            world_surface_storage = pygame.Surface((storage_width, storage_height))
 
-        world_surface = pygame.Surface((surface_width, surface_height))
+        if world_surface.get_size() != (surface_width, surface_height):
+            world_surface = world_surface_storage.subsurface((0, 0, surface_width, surface_height))
         world_surface.fill(tool.Colors.CYAN)
+        frame_timers["world_surface"] = frame_timers.get("world_surface", 0) + (time.perf_counter() - t10)
 
         t0 = time.perf_counter()
         game_camera.draw_world(world_surface, mouse_pos, world)
@@ -127,6 +138,11 @@ while config.running:
             world.spawn_item_entity(item, player.rect.centerx, player.rect.top, reason, player)
         player.pending_drops.clear()
 
+        autosave_timer += dt
+        if autosave_timer >= autosave_interval and not player.dead:
+            save.save_world(player, world)
+            autosave_timer = 0.0
+
         # t3_1 = time.perf_counter()
         # 畫圖
         t6 = time.perf_counter()
@@ -148,9 +164,9 @@ while config.running:
             config.pause_background = screen.copy()
 
         if current_chunk != last_chunk:
-            t9 = time.perf_counter()
-            game_camera._load_visible_chunks(player, fluid_manager)
-            chunk_load_time = time.perf_counter() - t9
+            # t9 = time.perf_counter()
+            # game_camera._load_visible_chunks(player, fluid_manager)
+            # chunk_load_time = time.perf_counter() - t9
             # print(f"[chunk載入] 花了 {chunk_load_time*1000:.2f}ms")  # 獨立即時印出，不進平均
             last_chunk = current_chunk
 

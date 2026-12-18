@@ -19,4 +19,5 @@ NON_PLACEABLE_TAGS = [
     "stick",
     "raw_iron",
     "raw_gold",
+    "apple",
 ]

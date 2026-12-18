@@ -56,6 +56,15 @@ class ItemEntity(Entity):
 
         self.air_friction = 0.98
         self.ground_friction = 0.6
+        self.is_in_water = False
+        self.was_in_water = False
+        self.water_velocity_x = 0.0
+        self.water_velocity_y = 0.0
+        self.water_gravity = 40.0
+        self.water_buoyancy = 40.5
+        self.water_drag = 0.5
+        self.move_remainder_x = 0.0
+        self.move_remainder_y = 0.0
 
         self._init_spawn_reason(player)
 
@@ -136,44 +145,116 @@ class ItemEntity(Entity):
         if self.pickup_delay > 0:
             self.pickup_delay -= 1
 
+        fluid = self._get_contact_fluid(context)
+        if fluid == "lava" and not self.item_type.startswith("netherite_"):
+            self.remove = True
+            return
+        self.is_in_water = fluid == "water"
+
+        if self.is_in_water and not self.was_in_water:
+            self.water_velocity_x = self.vel_x * 60 / config.BLOCK_SIZE
+            self.water_velocity_y = self.vel_y * 60 / config.BLOCK_SIZE
+        elif not self.is_in_water and self.was_in_water:
+            self.vel_x = self.water_velocity_x * config.BLOCK_SIZE / 60
+            self.vel_y = self.water_velocity_y * config.BLOCK_SIZE / 60
+            self.was_in_water = False
+
         self.is_attracting = self._should_attract(context.player)
 
         if self.is_attracting:
             self._apply_attraction(context.player)
+        elif self.is_in_water:
+            block_x = self.rect.centerx // config.BLOCK_SIZE
+            block_y = self.rect.centery // config.BLOCK_SIZE
+            get_current = getattr(context.fluid_manager, "get_current_at", None)
+            if get_current is None:
+                flow_x, flow_y = self._get_water_current(context, block_x, block_y)
+            else:
+                flow_x, flow_y = get_current(block_x, block_y)
+            self._handle_water_movement(flow_x, flow_y, dt)
         else:
             self._handle_movement()
 
+        self.was_in_water = self.is_in_water
+
         self.is_grounded = False
 
-        self.rect.x += self.vel_x
+        self.move_remainder_x += self.vel_x
+        move_x = int(self.move_remainder_x)
+        self.move_remainder_x -= move_x
+        self.rect.x += move_x
         self._collide_x(context.chunk_manager)
 
-        self.rect.y += self.vel_y
+        self.move_remainder_y += self.vel_y
+        move_y = int(self.move_remainder_y)
+        self.move_remainder_y -= move_y
+        self.rect.y += move_y
         self._collide_y(context.chunk_manager)
+
+    def _get_contact_fluid(self, context: UpdateContext) -> str | None:
+        points = (
+            self.rect.center,
+            (self.rect.left + 1, self.rect.top + 1),
+            (self.rect.right - 1, self.rect.top + 1),
+            (self.rect.left + 1, self.rect.bottom - 1),
+            (self.rect.right - 1, self.rect.bottom - 1),
+        )
+        found_water = False
+        for x, y in points:
+            block = context.chunk_manager.get_block(x, y)
+            fluid = context.fluid_manager.get_fluid_type(block)
+            if fluid == "lava":
+                return "lava"
+            if fluid == "water":
+                found_water = True
+        return "water" if found_water else None
+
+    def _handle_water_movement(self, flow_x: float, flow_y: float, dt: float):
+        drag = max(0.0, 1.0 - self.water_drag * dt)
+        self.water_velocity_x = (self.water_velocity_x + flow_x * dt) * drag
+        self.water_velocity_y = (self.water_velocity_y + (self.water_gravity - self.water_buoyancy + flow_y) * dt) * drag
+
+        self.water_velocity_x = tool.clamp(-4.0, 4.0, self.water_velocity_x)
+        self.water_velocity_y = tool.clamp(-4.0, 4.0, self.water_velocity_y)
+        self.vel_x = self.water_velocity_x * config.BLOCK_SIZE * dt
+        self.vel_y = self.water_velocity_y * config.BLOCK_SIZE * dt
+
+    @staticmethod
+    def _get_water_current(context: UpdateContext, block_x: int, block_y: int) -> tuple[float, float]:
+        block = context.chunk_manager.get_block(block_x * config.BLOCK_SIZE, block_y * config.BLOCK_SIZE)
+        if block == "water_flow":
+            return 0.0, 1.5
+        if block is None or not block.startswith("water"):
+            return 0.0, 0.0
+
+        direction = context.fluid_manager._get_fluid_direction("water", block_x, block_y)
+        if direction in (-1, 1):
+            return direction * 0.5, 0.0
+        return 0.0, 0.0
 
     def _should_attract(self, player: Player) -> bool:
         if self.pickup_delay > 0:
             return False
 
-        player_vec = pygame.math.Vector2((player.rect.centerx, player.rect.bottom))
-
-        self_vec = pygame.math.Vector2(self.rect.center)
-
-        return player.can_pickup_item(self.item_type) and player_vec.distance_to(self_vec) < config.BLOCK_SIZE * 2
+        distance_x = player.rect.centerx - self.rect.centerx
+        distance_y = player.rect.bottom - self.rect.centery
+        pickup_distance = config.BLOCK_SIZE * 2
+        return (
+            player.can_pickup_item(self.item_type)
+            and distance_x * distance_x + distance_y * distance_y < pickup_distance * pickup_distance
+        )
 
     def _get_collision_range(self):
-        center_grid_x = self.rect.centerx // config.BLOCK_SIZE
-        center_grid_y = self.rect.centery // config.BLOCK_SIZE
-
-        start_x = center_grid_x - 3
-        end_x = center_grid_x + 4
-
-        start_y = max(0, center_grid_y - 3)
-        end_y = min(config.MAP_HEIGHT, center_grid_y + 4)
+        block_size = config.BLOCK_SIZE
+        start_x = self.rect.left // block_size
+        end_x = (self.rect.right - 1) // block_size + 1
+        start_y = max(0, self.rect.top // block_size)
+        end_y = min(config.MAP_HEIGHT, (self.rect.bottom - 1) // block_size + 1)
         return (start_x, end_x, start_y, end_y)
 
     def _handle_movement(self):
         self.vel_y += self.gravity
+        self.vel_y = tool.clamp(-18, 18, self.vel_y)
 
         if self.vel_x != 0:
             if self.is_grounded:
@@ -268,6 +349,8 @@ class ItemEntity(Entity):
                     elif self.vel_x < 0:
                         self.rect.left = block_rect.right
                     self.vel_x = 0
+                    self.move_remainder_x = 0.0
+                    self.water_velocity_x = 0.0
 
     def _collide_y(self, chunk_manager: ChunkManager):
         start_x, end_x, start_y, end_y = self._get_collision_range()
@@ -291,12 +374,14 @@ class ItemEntity(Entity):
                         self.rect.top = block_rect.bottom
                     self.vel_y = 0
                     self.is_grounded = True
+                    self.move_remainder_y = 0.0
+                    self.water_velocity_y = 0.0
 
     def draw(self, context: DrawContext):
         draw_rect = self.rect.copy()
         draw_rect.x -= context.camera.scroll_x
         draw_rect.y -= context.camera.scroll_y
-        if not self.is_attracting:
+        if self.is_grounded and not self.is_in_water and not self.is_attracting:
             float_y = tool.float_offset(self.age, speed=10, offset=-15)
             draw_rect.y += float_y
 

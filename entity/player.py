@@ -12,11 +12,28 @@ import pygame
 
 import config
 import tool
+from game_data.foods import FOODS
 
 from .living_entity import LivingEntity
 
 
 class Player(LivingEntity):
+    ARMOR_SLOTS = ("helmet", "chestplate", "leggings", "boots")
+    ARMOR_POINTS = {
+        "leather": {"helmet": 1, "chestplate": 3, "leggings": 2, "boots": 1},
+        "golden": {"helmet": 2, "chestplate": 5, "leggings": 3, "boots": 1},
+        "iron": {"helmet": 2, "chestplate": 6, "leggings": 5, "boots": 2},
+        "copper": {"helmet": 2, "chestplate": 5, "leggings": 4, "boots": 1},
+        "diamond": {"helmet": 3, "chestplate": 8, "leggings": 6, "boots": 3},
+    }
+    ARMOR_DURABILITY = {
+        "leather": {"helmet": 55, "chestplate": 80, "leggings": 75, "boots": 65},
+        "golden": {"helmet": 77, "chestplate": 112, "leggings": 105, "boots": 91},
+        "iron": {"helmet": 165, "chestplate": 240, "leggings": 225, "boots": 195},
+        "copper": {"helmet": 165, "chestplate": 240, "leggings": 225, "boots": 195},
+        "diamond": {"helmet": 363, "chestplate": 528, "leggings": 495, "boots": 429},
+    }
+
     def __init__(self, spawn_x: int, spawn_y: int):
 
         self.spawn_x = spawn_x * config.BLOCK_SIZE
@@ -25,8 +42,8 @@ class Player(LivingEntity):
         # 1. 初始化玩家的形狀與位置 (先用 Rect 方塊代替)
         self.width, self.height = config.BLOCK_SIZE * 0.6, config.BLOCK_SIZE * 1.8
         self.rect = pygame.Rect(
-            self.spawn_x * config.BLOCK_SIZE,
-            self.spawn_y * config.BLOCK_SIZE,
+            self.spawn_x,
+            self.spawn_y,
             self.width,
             self.height,
         )
@@ -101,6 +118,19 @@ class Player(LivingEntity):
         self.safe_fall_distance = 4  # 安全掉落距離
 
         self.pending_drops: list[tuple[config.Item, str]] = []
+        self.armor: dict[str, config.Item | None] = {slot: None for slot in self.ARMOR_SLOTS}
+        self.air = 15.0
+        self.max_air = 15.0
+        self.drowning_cooldown = 0.0
+        self.lava_damage_cooldown = 0.0
+        self.is_underwater = False
+        self.hunger = 20
+        self.saturation = 5.0
+        self.exhaustion = 0.0
+        self.hunger_tick = 0.0
+        self.starvation_tick = 0.0
+        self.handled_item_click = False
+        self.cactus_damage_cooldown = 0.0
 
     @property
     def held_item(self):
@@ -126,6 +156,15 @@ class Player(LivingEntity):
         return is_double
 
     def handle_event(self, event, context: EventContext):
+
+        if (
+            event.type == pygame.MOUSEBUTTONDOWN
+            and event.button == 3
+            and not self.inv_type
+            and config.game_state == "PLAYING"
+            and not self.dead
+        ):
+            self.handled_item_click = self.use_held_item()
 
         if event.type == pygame.KEYDOWN:
             if not self.inv_type:
@@ -304,6 +343,8 @@ class Player(LivingEntity):
     # 更新邏輯  mouse_pos: tuple[int, int], dt: int, game_camera: Camera, fluid_manager: FluidManager
     def update(self, context: UpdateContext, dt: float):
 
+        self._update_hunger(dt)
+
         self.is_submerged = any(self._is_submerged(x, context) for x in [self.rect.left, self.rect.centerx, self.rect.right - 1])
 
         # keys = pygame.key.get_pressed()
@@ -358,6 +399,8 @@ class Player(LivingEntity):
         self.is_grounded = False
 
         self._collide_y(context, dt)
+        self._update_cactus_damage(context, dt)
+        self._update_fluid_hazards(context, dt)
 
         screen_player_x = (self.rect.centerx - context.game_camera.scroll_x) * context.game_camera.zoom
         if context.mouse_pos[0] < screen_player_x:
@@ -366,6 +409,176 @@ class Player(LivingEntity):
             self.facing = 1
 
         self._update_display_rect()
+
+    def _update_cactus_damage(self, context: UpdateContext, dt: float):
+        if self.mode != "survival" or self.dead:
+            return
+
+        self.cactus_damage_cooldown = max(0.0, self.cactus_damage_cooldown - dt)
+        block_size = config.BLOCK_SIZE
+        left = self.rect.left // block_size
+        right = (self.rect.right - 1) // block_size
+        top = self.rect.top // block_size
+        bottom = (self.rect.bottom - 1) // block_size
+
+        touching_cactus = False
+        for block_y in range(top, bottom + 1):
+            for block_x in range(left, right + 1):
+                if context.chunk_manager.get_block(block_x * block_size, block_y * block_size) != "cactus":
+                    continue
+
+                cactus_rect = pygame.Rect(block_x * block_size, block_y * block_size, block_size, block_size)
+                if self.rect.colliderect(cactus_rect):
+                    touching_cactus = True
+                    break
+            if touching_cactus:
+                break
+
+        if touching_cactus and self.cactus_damage_cooldown == 0:
+            self.take_damage(1)
+            self.cactus_damage_cooldown = 1.0
+        elif not touching_cactus:
+            self.cactus_damage_cooldown = 0.0
+
+    def _update_fluid_hazards(self, context: UpdateContext, dt: float):
+        if self.mode != "survival" or self.dead:
+            self.is_underwater = False
+            return
+
+        head_block = context.chunk_manager.get_block(self.rect.centerx, self.rect.top + 2)
+        self.is_underwater = head_block is not None and head_block.startswith("water")
+
+        if self.is_underwater:
+            self.air = max(0.0, self.air - dt)
+            self.drowning_cooldown = max(0.0, self.drowning_cooldown - dt)
+            if self.air == 0 and self.drowning_cooldown == 0:
+                self.take_damage(2, ignore_armor=True)
+                self.drowning_cooldown = 1.0
+        else:
+            self.air = min(self.max_air, self.air + dt * 2)
+            self.drowning_cooldown = 0.0
+
+        block_size = config.BLOCK_SIZE
+        left = self.rect.left // block_size
+        right = (self.rect.right - 1) // block_size
+        top = self.rect.top // block_size
+        bottom = (self.rect.bottom - 1) // block_size
+        touching_lava = False
+        for block_y in range(top, bottom + 1):
+            for block_x in range(left, right + 1):
+                block = context.chunk_manager.get_block(block_x * block_size, block_y * block_size)
+                if block is None or not block.startswith("lava"):
+                    continue
+                lava_rect = pygame.Rect(block_x * block_size, block_y * block_size, block_size, block_size)
+                if self.rect.colliderect(lava_rect):
+                    touching_lava = True
+                    break
+            if touching_lava:
+                break
+
+        self.lava_damage_cooldown = max(0.0, self.lava_damage_cooldown - dt)
+        if touching_lava and self.lava_damage_cooldown == 0:
+            self.take_damage(4)
+            self.lava_damage_cooldown = 1.0
+        elif not touching_lava:
+            self.lava_damage_cooldown = 0.0
+
+    def eat_held_food(self) -> bool:
+        if self.mode != "survival" or self.hunger >= 20 or self.held_item is None:
+            return False
+
+        food = FOODS.get(self.held_item["type"])
+        if food is None:
+            return False
+
+        self.hunger = min(20, self.hunger + food["hunger"])
+        self.saturation = min(float(self.hunger), self.saturation + food["saturation"])
+        self.held_item["count"] -= 1
+        if self.held_item["count"] <= 0:
+            self.held_item = None
+        return True
+
+    def use_held_item(self) -> bool:
+        if self.eat_held_food():
+            return True
+        return self.equip_held_armor()
+
+    def equip_held_armor(self) -> bool:
+        if self.mode != "survival" or self.held_item is None or self.held_item.get("count") != 1:
+            return False
+
+        item_type = self.held_item["type"]
+        slot = next((slot for slot in self.ARMOR_SLOTS if item_type.endswith(f"_{slot}")), None)
+        if slot is None:
+            return False
+
+        material = item_type[: -(len(slot) + 1)]
+        if material not in self.ARMOR_POINTS:
+            return False
+
+        new_armor = self.held_item.copy()
+        new_armor["durability"] = self.ARMOR_DURABILITY[material][slot]
+        old_armor = self.armor[slot]
+        self.armor[slot] = new_armor
+        self.held_item = old_armor
+        return True
+
+    def get_armor_points(self) -> int:
+        total = 0
+        for slot, item in self.armor.items():
+            if item is None:
+                continue
+            item_type = item.get("type", "")
+            material = item_type[: -(len(slot) + 1)] if item_type.endswith(f"_{slot}") else ""
+            total += self.ARMOR_POINTS.get(material, {}).get(slot, 0)
+        return min(20, total)
+
+    def take_damage(self, damage: int, ignore_armor: bool = False):
+        if not ignore_armor and self.mode == "survival":
+            armor_points = self.get_armor_points()
+            damage = max(1, round(damage * (1 - min(0.8, armor_points * 0.04))))
+            self._wear_armor(damage)
+        super().take_damage(damage)
+
+    def _wear_armor(self, damage: int):
+        for slot, item in self.armor.items():
+            if item is None:
+                continue
+
+            item["durability"] = item.get("durability", 1) - max(1, damage)
+            if item["durability"] <= 0:
+                self.armor[slot] = None
+
+    def _update_hunger(self, dt: float):
+        if self.mode != "survival" or self.dead:
+            return
+
+        if abs(self.vel_x) > 0.1:
+            self.exhaustion += dt * (0.55 if self.is_running else 0.04)
+
+        if self.exhaustion >= 4.0:
+            self.exhaustion -= 4.0
+            if self.saturation > 0:
+                self.saturation = max(0.0, self.saturation - 1.0)
+            elif self.hunger > 0:
+                self.hunger -= 1
+
+        if self.hunger >= 18 and self.hp < self.max_hp:
+            self.hunger_tick += dt
+            if self.hunger_tick >= 4.0:
+                self.hunger_tick -= 4.0
+                self.heal(1)
+                self.exhaustion += 1.0
+        else:
+            self.hunger_tick = 0.0
+
+        if self.hunger == 0 and self.hp > 10:
+            self.starvation_tick += dt
+            if self.starvation_tick >= 4.0:
+                self.starvation_tick -= 4.0
+                self.take_damage(1, ignore_armor=True)
+        else:
+            self.starvation_tick = 0.0
 
     def _get_pose_size(self):
         if self.desired_swimming:
@@ -507,12 +720,13 @@ class Player(LivingEntity):
     """受傷、死亡"""
 
     def die(self):
-        for item in self.hotbar + self.inventory:
+        for item in self.hotbar + self.inventory + list(self.armor.values()):
             if item is not None:
                 self.pending_drops.append((item, "death"))
 
         self.hotbar = [None] * 9
         self.inventory = [None] * 27
+        self.armor = {slot: None for slot in self.ARMOR_SLOTS}
 
         super().die()
         self.fall_distance = 0
@@ -522,11 +736,22 @@ class Player(LivingEntity):
         self.dead = False
 
         self.hp = self.max_hp
+        self.hunger = 20
+        self.saturation = 5.0
+        self.exhaustion = 0.0
+        self.air = self.max_air
+        self.drowning_cooldown = 0.0
+        self.lava_damage_cooldown = 0.0
+        self.cactus_damage_cooldown = 0.0
+        self.is_underwater = False
         self.rect.x = self.spawn_x
         self.rect.y = self.spawn_y
 
         self.vel_x = 0
         self.vel_y = 0
+        self.fall_distance = 0
+        self.is_grounded = False
+        self._update_display_rect()
 
     """外部用函式"""
 

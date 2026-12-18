@@ -32,7 +32,7 @@ MAP_HEIGHT = 300
 
 BASE_LINE = 80
 
-CURRENT_WORLD = "parkor"  # 可以隨意換成任何合法名字
+CURRENT_WORLD = "test_i"  # 可以隨意換成任何合法名字
 WORLD_SEED = random.randint(0, 999999)
 BIOME_NOISE_SCALE = 700
 
@@ -43,7 +43,7 @@ PADDING = 5
 
 MAX_STACK = 64
 
-game_state = "PLAYING"
+game_state = "MENU"
 running = True
 
 show_debug_screen = False
@@ -55,4 +55,4 @@ TYPES_OF_WOOD = ["oak", "birch", "spruce", "jungle", "acacia", "dark_oak"]
 PLANTABLE_BLOCKS = ["dirt", "grass", "moss_block"]  # 之後加上灰壤
 TYPES_OF_FLUID = ["water", "lava"]
 
-ALL_MENUS = ["PAUSE", "OPTION", "VIDEO_OPTION", "CONTROLS_OPTION", "GAME_OPTION"]
+ALL_MENUS = ["MENU", "PAUSE", "OPTION", "VIDEO_OPTION", "CONTROLS_OPTION", "GAME_OPTION"]

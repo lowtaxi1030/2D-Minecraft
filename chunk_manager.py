@@ -189,6 +189,7 @@ class ChunkManager:
         blocks, biome_name = self.make_map(config.CHUNK_WIDTH, config.MAP_HEIGHT, chunk_x)
 
         chunk = Chunk(chunk_x, blocks, biome_name)
+        chunk.is_dirty = self.save.chunk_path(chunk_x).exists()
 
         self.chunks[chunk_x] = chunk
         if fluid_manager is not None:
@@ -893,4 +894,23 @@ class ChunkManager:
         return tree_type
 
     def find_spawn_position(self, spawn_x):
-        pass
+        """回傳安全地面位置的方塊座標 (x, 地面 y)。"""
+        candidate_xs = [spawn_x]
+        for distance in range(1, config.CHUNK_WIDTH):
+            candidate_xs.extend((spawn_x + distance, spawn_x - distance))
+
+        for world_x in candidate_xs:
+            chunk_x = world_x // config.CHUNK_WIDTH
+            local_x = world_x % config.CHUNK_WIDTH
+            blocks = self.get_chunk(chunk_x).blocks
+
+            for world_y in range(2, config.MAP_HEIGHT):
+                ground = blocks[world_y][local_x]
+                if tool.is_passable(ground) or "leaves" in ground or ground.endswith("_log") or ground == "cactus":
+                    continue
+
+                if blocks[world_y - 1][local_x] == "air" and blocks[world_y - 2][local_x] == "air":
+                    return world_x, world_y
+                break
+
+        return spawn_x, 20

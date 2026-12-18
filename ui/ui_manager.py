@@ -15,7 +15,7 @@ import config
 from . import (
     debug_screen,
 )
-from .hud import HealthBar, HungerBar, hotbar
+from .hud import AirBar, ArmorBar, HealthBar, HungerBar, hotbar
 from .inventory import ChestUI, CraftingTableUI, FurnaceUI, InventoryUI
 from .menu import menu_manager
 
@@ -36,7 +36,9 @@ class UI:
 
         self.hotbar = hotbar.Hotbar(assets)
         self.health_bar = HealthBar(assets, player)
-        self.hunger_bar = HungerBar(assets)
+        self.armor_bar = ArmorBar(assets, player)
+        self.air_bar = AirBar(assets, player)
+        self.hunger_bar = HungerBar(assets, player)
         self.debug_screen = debug_screen.DebugScreen(assets)
 
         interface_list: list[UIInterface] = [
@@ -77,7 +79,9 @@ class UI:
     ):
         self.hotbar.update(player)
         self.health_bar.update(player)
-        self.hunger_bar.update()  # player
+        self.armor_bar.update(player)
+        self.air_bar.update(player)
+        self.hunger_bar.update()
         if config.show_debug_screen:
             self.debug_screen.update(player, fps, mouse_pos, game_camera, world_manager, chunk_manager)
 
@@ -89,6 +93,8 @@ class UI:
     def draw(self, screen: pygame.Surface, player: Player):
         self.hotbar.draw(screen, player)
         self.health_bar.draw(screen)
+        self.armor_bar.draw(screen)
+        self.air_bar.draw(screen)
         self.hunger_bar.draw(screen)
 
         if player.inv_type is not None:

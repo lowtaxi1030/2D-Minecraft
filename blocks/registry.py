@@ -10,6 +10,12 @@ class BlockRegistry:
     def __init__(self):
         self._registry = {}
 
+    def __getitem__(self, block_name: str) -> BlockDefinition:
+        try:
+            return self._registry[block_name]
+        except KeyError:
+            raise KeyError(f"Block '{block_name}' is not registered in the BlockRegistry.\n")  # noqa: B904
+
     def register_block(self, definition: BlockDefinition):
         if definition.name in self._registry:
             raise ValueError(f"Block '{definition.name}' is already registered.")
