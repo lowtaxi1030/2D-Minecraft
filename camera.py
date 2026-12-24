@@ -123,7 +123,7 @@ class Camera:
         chunk_indexes = list(self.chunk_manager.chunks.keys())
         for index in chunk_indexes:
             if abs(index - current_chunk) > max_distance:
-                file_path = world_dir / f"chunk_{index}.json"
+                file_path = self.chunk_manager.save.chunk_path(index)
                 chunk = self.chunk_manager.chunks[index]
                 if chunk.is_dirty:
                     with open(file_path, 'w') as f:

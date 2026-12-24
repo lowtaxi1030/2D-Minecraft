@@ -18,9 +18,10 @@ from .base_inventory import BaseInventory
 
 
 class FurnaceUI(BaseInventory):
-    def __init__(self, assets: AssetManager):
-        super().__init__(assets, "furnace")
-        self.furnace_state = None
+    def __init__(self, assets: AssetManager, interface_name: str = "furnace") -> None:
+        super().__init__(assets, interface_name)
+        self.layout_name = "furnace"
+        self.furnace_state: FurnaceState | None = None
 
         self.INPUT_OFFSET = (223, 88)
         self.FUEL_OFFSET = (223, 214)
@@ -44,7 +45,7 @@ class FurnaceUI(BaseInventory):
             self.assets.ui_rects["furnace"].top + self.OUTPUT_OFFSET[1],
         )
 
-    def set_state(self, state: FurnaceState):
+    def set_state(self, state: FurnaceState) -> None:
         """用來切換目前 UI 正在顯示/操作哪一個熔爐的資料"""
         self.furnace_state = state
 
@@ -182,8 +183,7 @@ class FurnaceUI(BaseInventory):
         self.FIRE_OFFSET = (195, 125)
         self.ARROW_OFFSET = (280, 122)
 
-        if self.furnace_state:
-            self.furnace_state.update()
+        # Machine states tick once in WorldManager, even while the UI is closed.
 
     def draw(self, screen: pygame.Surface, player):
         super().draw(screen, player)

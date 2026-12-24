@@ -66,13 +66,21 @@ class PlayerInventory:
         return None, None
 
     def update(self):
-        self.inv_hotbar_first_x = self.assets.ui_rects["inventory"].left + 20
-        self.inv_hotbar_first_y = self.assets.ui_rects["inventory"].bottom - 91
+        self._sync_slot_positions()
+
+    def _sync_slot_positions(self) -> None:
+        layout_name = getattr(self, "layout_name", "inventory")
+        layout_rect = self.assets.ui_rects[layout_name]
+
+        self.inv_hotbar_first_x = layout_rect.left + 20
+        self.inv_hotbar_first_y = layout_rect.bottom - 91
 
         self.inv_main_first_x = self.inv_hotbar_first_x
-        self.inv_main_first_y = self.assets.ui_rects["inventory"].top + 287
+        self.inv_main_first_y = layout_rect.top + 287
 
     def draw(self, screen: pygame.Surface, player: Player):
+        # 背包可能在本幀才開啟；繪製時再依目前面板位置同步一次，避免首幀使用舊座標。
+        self._sync_slot_positions()
         self._draw_inventory_items(screen, player)
         self._draw_hotbar_items(screen, player)
 

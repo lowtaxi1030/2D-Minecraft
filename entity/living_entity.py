@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import pygame
-
+# if TYPE_CHECKING:
+import pygame
 
 import tool
 from events.damage_event import DamageEvent
@@ -23,6 +20,7 @@ class LivingEntity(PhysicalEntity):
         self.hp = self.max_hp
 
         self.dead = False
+        self.hurt_flash_time = 0.0
 
         self.facing = 1  # 向右
 
@@ -31,12 +29,24 @@ class LivingEntity(PhysicalEntity):
         self.hp = tool.clamp(0, self.max_hp, self.hp)
 
     def take_damage(self, damage: int):
+        self.hurt_flash_time = 0.18
         self.pending_events.append(DamageEvent(entity=self, amount=damage))
         self.hp -= damage
         self.hp = tool.clamp(0, self.max_hp, self.hp)
 
         if self.hp <= 0:
             self.die()
+
+    def update_hurt_flash(self, dt: float) -> None:
+        self.hurt_flash_time = max(0.0, self.hurt_flash_time - dt)
+
+    def draw_hurt_flash(self, screen: pygame.Surface, rect: pygame.Rect) -> None:
+        if self.hurt_flash_time <= 0:
+            return
+        alpha = round(125 * self.hurt_flash_time / 0.18)
+        overlay = pygame.Surface(rect.size, pygame.SRCALPHA)
+        overlay.fill((255, 0, 0, alpha))
+        screen.blit(overlay, rect.topleft)
 
     def die(self):
         self.dead = True

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from asset_manager import AssetManager
     from blocks.registry import BlockRegistry
-    from chunk_manager import ChunkManager
+    from chunk_manager import Chunk, ChunkManager
     from environment_systems import EnvironmentSystems
     from fluid_manager import FluidManager
     from ui.ui_manager import UI
@@ -19,6 +19,7 @@ from camera import Camera
 from contextes import DrawContext, EventContext, UpdateContext
 from entity import ItemEntity, Player
 from entity.entity_manager import EntityManager
+from entity.passive.animal import Chicken, Cow, PassiveAnimal, Pig, Sheep
 from events import DamageEvent, DeathEvent
 from game_data.block_drops import BLOCK_DROPS
 from item.__init__ import NON_PLACEABLE_KEYWORDS, NON_PLACEABLE_TAGS
@@ -41,15 +42,21 @@ class BlockClick:
 
 
 class WorldManager:
+    MAX_PASSIVE_ANIMALS = 12
+    ANIMAL_RESPAWN_INTERVAL = 30.0
+
     def __init__(self, assets: AssetManager, chunk_manager: ChunkManager, player: Player, block_registry: BlockRegistry):
         self.assets = assets
         self.chunk_manager = chunk_manager
         self.block_registry = block_registry
         self.entity_manager = EntityManager()
         self.entity_manager.add(player)
+        self.animal_spawned_chunks: set[int] = set()
+        self.animal_spawn_timer = 0.0
 
         self.last_pos = (0, 0)
         self.last_mouse_btn = -1
+        self.left_mouse_was_down = False
 
         self.furnaces: dict[config.Pos, FurnaceState] = {}
         self.chests: dict[config.Pos, ChestState] = {}
@@ -59,6 +66,18 @@ class WorldManager:
                 "container": self.furnaces,
                 "state": FurnaceState,
                 "ui_attr": "furnace",  # 對應 ui.furnace
+            },
+            "blast_furnace": {
+                "container": self.furnaces,
+                "state": FurnaceState,
+                "ui_attr": "blast_furnace",
+                "machine_type": "blast_furnace",
+            },
+            "smoker": {
+                "container": self.furnaces,
+                "state": FurnaceState,
+                "ui_attr": "smoker",
+                "machine_type": "smoker",
             },
             "chest": {
                 "container": self.chests,
@@ -77,6 +96,8 @@ class WorldManager:
         ui: UI,
     ):
         self.entity_manager.handle_input()
+        left_mouse_pressed = mouse_buttons[0] and not self.left_mouse_was_down
+        self.left_mouse_was_down = mouse_buttons[0]
 
         if player.handled_item_click:
             player.handled_item_click = False
@@ -114,7 +135,7 @@ class WorldManager:
             return
 
         if mouse_buttons[0]:
-            self._handle_break_block(clicked, player, fluid_manager)
+            self._handle_break_block(clicked, player, fluid_manager, left_mouse_pressed)
 
         elif mouse_buttons[1]:
             self._handle_pick_block(clicked, player)
@@ -144,6 +165,9 @@ class WorldManager:
 
         decayed_leaves = environment_systems.update()
 
+        self._spawn_animals_in_new_chunks()
+        self._update_animal_spawning(dt)
+
         for world_x, world_y, leaf_type in decayed_leaves:
             drop_item_type, drop_count = self.get_drop_item(leaf_type, None)
             if drop_item_type is not None and drop_count > 0:
@@ -155,10 +179,31 @@ class WorldManager:
                     player,
                 )
 
+        self._update_entities(context, player, camera, dt)
+
+        for furnace in self.furnaces.values():
+            furnace.update()
+
+    def _update_entities(self, context: UpdateContext, player: Player, camera: Camera, dt: float):
+
         self.entity_manager.update(context, dt)
 
         # print(len(self.entity_manager.entities))
         for entity in self.entity_manager.entities:
+            if isinstance(entity, PassiveAnimal) and entity.dead and not entity.drops_spawned:
+                entity.drops_spawned = True
+                if player.will_drop_item_entity():
+                    for item_type, count_range in entity.drop_table.items():
+                        count = random.randint(count_range[0], count_range[1])
+                        if count > 0:
+                            self.spawn_item_entity(
+                                {"type": item_type, "count": count},
+                                entity.rect.x,
+                                entity.rect.y,
+                                "mob",
+                                player,
+                            )
+                entity.destroy()
             # print(entity, entity.pending_events)
             if isinstance(entity, Player):
                 for event in entity.pending_events:
@@ -170,8 +215,67 @@ class WorldManager:
 
         self._handle_item_entities(player)
 
-        for furnace in self.furnaces.values():
-            furnace.update()
+    def _handle_item_entities(self, player: Player):
+        for entity in self.entity_manager.get_entities_by_type(ItemEntity):
+
+            if player.rect.colliderect(entity.rect) and player.can_pickup_item(entity.item_type) and entity.pickup_delay == 0:
+                remaining = player.give_item(entity.item_type, entity.count)
+
+                if remaining == 0:
+                    entity.destroy()
+
+    def _spawn_animals_in_new_chunks(self) -> None:
+        animal_types = (Cow, Pig, Sheep, Chicken)
+        for chunk_x, chunk in self.chunk_manager.chunks.items():
+            if chunk_x in self.animal_spawned_chunks:
+                continue
+            self.animal_spawned_chunks.add(chunk_x)
+            animal_count = self._get_live_animal_count()
+            remaining_capacity = self.MAX_PASSIVE_ANIMALS - animal_count
+            if remaining_capacity <= 0:
+                continue
+
+            spawn_points = self._get_animal_spawn_points(chunk)
+            random.shuffle(spawn_points)
+            spawn_count = min(random.randint(1, 3), remaining_capacity, len(spawn_points))
+            for local_x, block_y in spawn_points[:spawn_count]:
+                animal_type = random.choice(animal_types)
+                animal_x = (chunk_x * config.CHUNK_WIDTH + local_x) * config.BLOCK_SIZE
+                animal_y = block_y * config.BLOCK_SIZE - int(config.BLOCK_SIZE * animal_type.HEIGHT)
+                self.entity_manager.add(animal_type(animal_x, animal_y))
+
+    def _update_animal_spawning(self, dt: float) -> None:
+        self.animal_spawn_timer += dt
+        if self.animal_spawn_timer < self.ANIMAL_RESPAWN_INTERVAL:
+            return
+        self.animal_spawn_timer %= self.ANIMAL_RESPAWN_INTERVAL
+
+        if self._get_live_animal_count() >= self.MAX_PASSIVE_ANIMALS or not self.chunk_manager.chunks:
+            return
+
+        chunk_x = random.choice(tuple(self.chunk_manager.chunks))
+        chunk = self.chunk_manager.chunks[chunk_x]
+        spawn_points = self._get_animal_spawn_points(chunk)
+        if not spawn_points:
+            return
+
+        animal_type = random.choice((Cow, Pig, Sheep, Chicken))
+        local_x, block_y = random.choice(spawn_points)
+        animal_x = (chunk_x * config.CHUNK_WIDTH + local_x) * config.BLOCK_SIZE
+        animal_y = block_y * config.BLOCK_SIZE - int(config.BLOCK_SIZE * animal_type.HEIGHT)
+        self.entity_manager.add(animal_type(animal_x, animal_y))
+
+    def _get_live_animal_count(self) -> int:
+        return sum(isinstance(entity, PassiveAnimal) and not entity.dead for entity in self.entity_manager.entities)
+
+    @staticmethod
+    def _get_animal_spawn_points(chunk: Chunk) -> list[tuple[int, int]]:
+        spawn_points = []
+        for local_x in range(config.CHUNK_WIDTH):
+            for block_y in range(1, config.MAP_HEIGHT - 1):
+                if chunk.blocks[block_y][local_x] == "grass" and chunk.blocks[block_y - 1][local_x] == "air":
+                    spawn_points.append((local_x, block_y))
+        return spawn_points
 
     def _get_clicked_block(self, mouse_pos, camera: Camera):
         world_x, world_y = camera.screen_to_world(mouse_pos)
@@ -200,14 +304,28 @@ class WorldManager:
 
             pos = (clicked.x, clicked.y)
             if pos not in container_dict:
-                container_dict[pos] = state_class()
+                machine_type = config_entry.get("machine_type")
+                container_dict[pos] = state_class(machine_type=machine_type) if machine_type else state_class()
 
             target_ui = target_ui = ui.interfaces[config_entry["ui_attr"]]
             target_ui.set_state(container_dict[pos])
 
         return True
 
-    def _handle_break_block(self, clicked: BlockClick, player: Player, fluid_manager: FluidManager):
+    def _handle_break_block(
+        self,
+        clicked: BlockClick,
+        player: Player,
+        fluid_manager: FluidManager,
+        allow_animal_hit: bool = True,
+    ) -> None:
+        if player.mode != "spectator":
+            for animal in self.entity_manager.get_entities_by_type(PassiveAnimal):
+                if not animal.dead and animal.rect.colliderect(clicked.rect):
+                    if allow_animal_hit:
+                        animal.take_damage(self._get_attack_damage(player))
+                    return
+
         if clicked.base_name != "air" and player.can_place_block() and self._can_break(clicked, player, fluid_manager):
             drop_item_type, drop_count = self.get_drop_item(clicked.base_name, player.held_item)
             # print(drop_item_type)
@@ -225,6 +343,11 @@ class WorldManager:
                 )
 
             # fluid 專區
+            pos = (clicked.x, clicked.y)
+            container_config = self.containers.get(clicked.base_name)
+            if container_config is not None:
+                self._drop_container_contents(pos, container_config["container"], player)
+
             fluid = fluid_manager.get_fluid_type(clicked.block)
 
             if clicked.block.endswith("_source"):
@@ -235,13 +358,42 @@ class WorldManager:
             for f in fluid_manager.FLUID_PROPERTIES.keys():
                 fluid_manager.wake_fluid(f, clicked.x, clicked.y, fluid_manager.active_fluids)
 
-            # container 專區
-            pos = (clicked.x, clicked.y)
-            if clicked.block in self.containers:
-                container_dict = self.containers[clicked.block]["container"]
-                self._drop_container_contents(pos, container_dict, player)
+    @staticmethod
+    def _get_attack_damage(player: Player) -> int:
+        held_item = player.held_item
+        if held_item is None:
+            return 1
 
-    def _drop_container_contents(self, pos: tuple[int, int], container_dict, player: Player):
+        item_name = held_item["type"]
+        if item_name.endswith(("_sword", "_spear")):
+            if item_name.startswith(("wooden_", "golden_")):
+                return 4
+            if item_name.startswith(("stone_", "copper_")):
+                return 5
+            if item_name.startswith("iron_"):
+                return 6
+            if item_name.startswith("diamond_"):
+                return 7
+        elif item_name.endswith("_axe"):
+            if item_name.startswith(("wooden_", "golden_")):
+                return 3
+            if item_name.startswith(("stone_", "copper_")):
+                return 4
+            if item_name.startswith("iron_"):
+                return 5
+            if item_name.startswith("diamond_"):
+                return 6
+
+        return 1
+
+            # container 專區
+
+    def _drop_container_contents(
+        self,
+        pos: config.Pos,
+        container_dict: dict[config.Pos, FurnaceState | ChestState],
+        player: Player,
+    ) -> None:
         if (state := container_dict.pop(pos, None)) is None:
             return
         for item in state.get_all_items():
@@ -322,19 +474,6 @@ class WorldManager:
 
         for entity in self.entity_manager.get_entities_in_rect(new_block_rect):
             entity.resolve_stuck(new_block_rect, player, self.chunk_manager)
-
-    def _handle_item_entities(self, player: Player):
-
-        self._handle_item_pickup(player)
-
-    def _handle_item_pickup(self, player: Player):
-        for entity in self.entity_manager.get_entities_by_type(ItemEntity):
-
-            if player.rect.colliderect(entity.rect) and player.can_pickup_item(entity.item_type) and entity.pickup_delay == 0:
-                remaining = player.give_item(entity.item_type, entity.count)
-
-                if remaining == 0:
-                    entity.destroy()
 
     def get_drop_item(self, block_name: str, tool_item: config.Item | None) -> tuple[str | None, int]:
         base_name = self.get_block_base_name(block_name)
@@ -425,6 +564,11 @@ class WorldManager:
             furance = self.furnaces.get((x, y))
             if furance is not None and furance.burn_time_left > 0:
                 return "furnace_on"
+
+        if block_name in ("blast_furnace", "smoker"):
+            machine = self.furnaces.get((x, y))
+            if machine is not None and machine.burn_time_left > 0:
+                return f"{block_name}_on"
 
         if "leav" in block_name and block_name.endswith("_natural"):
             block_name = block_name[:-8]

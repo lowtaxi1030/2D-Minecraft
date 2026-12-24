@@ -23,6 +23,7 @@ class BaseInventory(PlayerInventory):
         self.item_slot_manager = SlotHandler()
 
         self.interface_name = interface_name
+        self.layout_name = interface_name
 
         self.held_item = None
         self.preview_item = None
@@ -155,7 +156,7 @@ class BaseInventory(PlayerInventory):
 
         area, index = self._get_clicked_slot_info(mouse_pos)
         if area is None:
-            if not self.assets.ui_rects[self.interface_name].collidepoint(mouse_pos):
+            if not self.assets.ui_rects[self.layout_name].collidepoint(mouse_pos):
                 if self.held_item is not None:
                     world_manager.spawn_item_entity(self.held_item, player.rect.centerx, player.rect.top, "inv_drop", player)  # 生成掉落物
                     self.held_item = None
@@ -279,11 +280,11 @@ class BaseInventory(PlayerInventory):
             self.held_item = None
 
     def update(self, player):
-        self.assets.update_img_pos(self.assets.ui_rects[self.interface_name], y_center=True, screen_center=True)
+        self.assets.update_img_pos(self.assets.ui_rects[self.layout_name], y_center=True, screen_center=True)
 
         super().update()
 
     def draw(self, screen: pygame.Surface, player):
         tool.screen_vague(screen, 0, alpha=80)
-        screen.blit(self.assets.ui_images[self.interface_name], self.assets.ui_rects[self.interface_name])
+        screen.blit(self.assets.ui_images[self.layout_name], self.assets.ui_rects[self.layout_name])
         super().draw(screen, player)

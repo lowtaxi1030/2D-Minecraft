@@ -17,6 +17,7 @@ from . import (
 )
 from .hud import AirBar, ArmorBar, HealthBar, HungerBar, hotbar
 from .inventory import ChestUI, CraftingTableUI, FurnaceUI, InventoryUI
+from .inventory.creative_inventory_ui import CreativeInventoryUI
 from .menu import menu_manager
 
 
@@ -45,7 +46,10 @@ class UI:
             ChestUI(assets),
             CraftingTableUI(assets),
             FurnaceUI(assets),
+            FurnaceUI(assets, "blast_furnace"),
+            FurnaceUI(assets, "smoker"),
             InventoryUI(assets),
+            CreativeInventoryUI(assets),
         ]
         self.interfaces: dict[str, UIInterface] = {ui.interface_name: ui for ui in interface_list}
 

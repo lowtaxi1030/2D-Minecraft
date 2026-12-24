@@ -48,7 +48,7 @@ class Player(LivingEntity):
             self.height,
         )
 
-        self.display_width, self.display_height = config.BLOCK_SIZE * 0.875, config.BLOCK_SIZE * 1.75
+        self.display_width, self.display_height = config.BLOCK_SIZE * 0.875, config.BLOCK_SIZE * 1.8
         self.display_rect = pygame.Rect(
             self.rect.x,
             self.rect.y,
@@ -70,6 +70,8 @@ class Player(LivingEntity):
         self.walk_speed = 4.317  # blocks per second
         self.cheat_speed = 30  # blocks per second
         self.run_speed = 5.612  # blocks per second  10 or 5.612
+        self.ground_acceleration = 14.0  # blocks per second squared
+        self.ground_deceleration = 20.0  # blocks per second squared
         self.flying_speed = 10.0  # blocks per second
         self.flying_run_speed = 20.0  # blocks per second
 
@@ -112,13 +114,15 @@ class Player(LivingEntity):
         # self.held_item = self.hotbar[self.selected_hotbar_index]
 
         self.move_direction = 0
+        self.water_current_x = 0.0
+        self.water_current_y = 0.0
 
         # 掉落傷害
         self.fall_distance = 0  # 玩家從空中掉落的距離，單位是像素
         self.safe_fall_distance = 4  # 安全掉落距離
 
         self.pending_drops: list[tuple[config.Item, str]] = []
-        self.armor: dict[str, config.Item | None] = {slot: None for slot in self.ARMOR_SLOTS}
+        self.armor: dict[str, config.Item | None] = dict.fromkeys(self.ARMOR_SLOTS)
         self.air = 15.0
         self.max_air = 15.0
         self.drowning_cooldown = 0.0
@@ -200,7 +204,7 @@ class Player(LivingEntity):
 
             if event.key == pygame.K_e:
                 if self.inv_type is None:
-                    self.inv_type = "inventory"
+                    self.inv_type = "creative_inventory" if self.mode == "creative" else "inventory"
                 else:
                     self.inv_type = None
 
@@ -246,8 +250,7 @@ class Player(LivingEntity):
                 if keys[pygame.K_DOWN] or keys[pygame.K_s]:
                     self.vel_y += self.flying_run_speed if self.is_running else self.flying_speed  # 往下飛是正
             elif self.mode != "spectator":
-                if not self.is_submerged:
-                    self.vel_x = 0
+                self.move_direction = 0
 
                 if keys[pygame.K_LEFT] or keys[pygame.K_a]:
                     if self.is_flying:
@@ -255,14 +258,14 @@ class Player(LivingEntity):
                     elif self.is_submerged:
                         self.move_direction = -1  # 只記錄意圖，不碰vel_x
                     else:
-                        self.vel_x = -self.current_speed
+                        self.move_direction = -1
                 elif keys[pygame.K_RIGHT] or keys[pygame.K_d]:
                     if self.is_flying:
                         self.vel_x = self.flying_speed
                     elif self.is_submerged:
                         self.move_direction = 1  # 只記錄意圖，不碰vel_x
                     else:
-                        self.vel_x = self.current_speed
+                        self.move_direction = 1
                 elif self.is_submerged:
                     self.move_direction = 0  # 泡水時沒按鍵，意圖歸零(讓update()去逐漸減速，不是瞬間停)
                 if keys[pygame.K_SPACE] or keys[pygame.K_UP] or keys[pygame.K_w]:
@@ -315,15 +318,14 @@ class Player(LivingEntity):
         """
         x_pos: 玩家的 x 座標 (像素)
         """
-        # 計算玩家中心點的格子座標
         center_grid_x = x_pos // config.BLOCK_SIZE
-        bottom_grid_y = tool.clamp(0, config.MAP_HEIGHT - 1, (self.rect.bottom - 1) // config.BLOCK_SIZE)
-
-        # 取得玩家中心點所在的方塊名稱
-        block_name = context.chunk_manager.get_block(center_grid_x * config.BLOCK_SIZE, bottom_grid_y * config.BLOCK_SIZE)
-
-        # 判斷該方塊是否為水或熔岩
-        return context.fluid_manager.is_fluid(block_name)
+        sample_y = (self.rect.top + 1, self.rect.centery, self.rect.bottom - 1)
+        for pixel_y in sample_y:
+            grid_y = tool.clamp(0, config.MAP_HEIGHT - 1, pixel_y // config.BLOCK_SIZE)
+            block = context.chunk_manager.get_block(center_grid_x * config.BLOCK_SIZE, grid_y * config.BLOCK_SIZE)
+            if context.fluid_manager.is_fluid(block):
+                return True
+        return False
 
     def _get_water_surface_y(self, context: UpdateContext):
         # 玩家目前的格子座標
@@ -342,10 +344,16 @@ class Player(LivingEntity):
 
     # 更新邏輯  mouse_pos: tuple[int, int], dt: int, game_camera: Camera, fluid_manager: FluidManager
     def update(self, context: UpdateContext, dt: float):
+        self.update_hurt_flash(dt)
 
         self._update_hunger(dt)
 
         self.is_submerged = any(self._is_submerged(x, context) for x in [self.rect.left, self.rect.centerx, self.rect.right - 1])
+        if self.is_submerged:
+            self.water_current_x, self.water_current_y = self._get_water_current(context)
+        else:
+            self.water_current_x = 0.0
+            self.water_current_y = 0.0
 
         # keys = pygame.key.get_pressed()
         # still_moving = keys[pygame.K_a] or keys[pygame.K_d] or keys[pygame.K_LEFT] or keys[pygame.K_RIGHT]
@@ -383,6 +391,8 @@ class Player(LivingEntity):
 
         if self.is_submerged and not self.is_flying:
             self._apply_swim_horizontal_physics(dt)
+        elif self.mode != "spectator" and not self.is_flying:
+            self._apply_ground_horizontal_physics(dt)
 
         self.rect.x += self.vel_x * config.BLOCK_SIZE * dt
 
@@ -626,19 +636,57 @@ class Player(LivingEntity):
 
     def _apply_swim_horizontal_physics(self, dt):
         if self.move_direction != 0:
-            self.vel_x += self.move_direction * self.swim_accel_x * dt
+            self.vel_x += (self.move_direction * self.swim_accel_x + self.water_current_x) * dt
+        else:
+            self.vel_x += self.water_current_x * dt
         self.vel_x *= 1 - self.water_drag * dt
         max_speed = self.swim_speed * (1.5 if self.is_swimming else 1.0)
         self.vel_x = tool.clamp(-max_speed, max_speed, self.vel_x)
 
+    def _apply_ground_horizontal_physics(self, dt: float) -> None:
+        if self.move_direction != 0:
+            self.vel_x += self.move_direction * self.ground_acceleration * dt
+        elif self.vel_x > 0:
+            self.vel_x = max(0.0, self.vel_x - self.ground_deceleration * dt)
+        elif self.vel_x < 0:
+            self.vel_x = min(0.0, self.vel_x + self.ground_deceleration * dt)
+
+        self.vel_x = tool.clamp(-self.current_speed, self.current_speed, self.vel_x)
+
     def _apply_swim_vertical_physics(self, dt):
-        self.vel_y += (self.gravity - self.buoyancy) * dt
+        self.vel_y += (self.gravity - self.buoyancy + self.water_current_y) * dt
         if self.wants_to_rise:
             self.vel_y += self.swim_rise_accel * dt
         if self.wants_to_sink:
             self.vel_y += self.swim_sink_accel * dt
         self.vel_y *= 1 - self.water_drag * dt
         self.vel_y = tool.clamp(-self.max_swim_speed, self.max_swim_speed, self.vel_y)
+
+    def _get_water_current(self, context: UpdateContext) -> tuple[float, float]:
+        current_x = 0.0
+        current_y = 0.0
+        current_count = 0
+        sample_x = (self.rect.left, self.rect.centerx, self.rect.right - 1)
+        sample_y = (self.rect.top + 1, self.rect.centery, self.rect.bottom - 1)
+
+        for pixel_y in sample_y:
+            for pixel_x in sample_x:
+                block = context.chunk_manager.get_block(pixel_x, pixel_y)
+                if block is None or not block.startswith("water"):
+                    continue
+
+                flow_x, flow_y = context.fluid_manager.get_player_current_at(
+                    pixel_x // config.BLOCK_SIZE,
+                    pixel_y // config.BLOCK_SIZE,
+                )
+                if flow_x != 0 or flow_y != 0:
+                    current_x += flow_x
+                    current_y += flow_y
+                    current_count += 1
+
+        if current_count == 0:
+            return 0.0, 0.0
+        return current_x / current_count, current_y / current_count
 
     def _can_swim(self, context: UpdateContext):
         water_surface_y = self._get_water_surface_y(context)
@@ -716,6 +764,8 @@ class Player(LivingEntity):
                     hit_box_rect,
                     1,
                 )
+        hurt_rect = pygame.Rect(render_x, render_y, self.display_rect.width, self.display_rect.height)
+        self.draw_hurt_flash(context.screen, hurt_rect)
 
     """受傷、死亡"""
 
@@ -726,7 +776,7 @@ class Player(LivingEntity):
 
         self.hotbar = [None] * 9
         self.inventory = [None] * 27
-        self.armor = {slot: None for slot in self.ARMOR_SLOTS}
+        self.armor = dict.fromkeys(self.ARMOR_SLOTS)
 
         super().die()
         self.fall_distance = 0

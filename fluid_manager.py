@@ -283,6 +283,20 @@ class FluidManager:
             return direction * 0.5, 0.0
         return 0.0, 0.0
 
+    def get_player_current_at(self, world_x: int, world_y: int) -> tuple[float, float]:
+        """回傳水流對玩家的推力，座標使用方塊格。"""
+        block = self._get_block(world_x, world_y)
+        if not self._is_fluid_type(block, "water"):
+            return 0.0, 0.0
+
+        if block == "water_flow":
+            return 0.0, 4.0
+
+        direction = self._get_fluid_direction("water", world_x, world_y)
+        if direction in (-1, 1):
+            return direction * 4.0, 0.0
+        return 0.0, 0.0
+
     def _get_fluid_level(self, fluid_type: str, world_x: int, world_y: int) -> int | None:
         block = self._get_block(world_x, world_y)
         if block is None:

@@ -10,18 +10,24 @@ if TYPE_CHECKING:
 import json
 import math
 import os
+from pathlib import Path
 
 import config
 from states.chest_state import ChestState
 from states.furnace_state import FurnaceState
+from entity.item_entity import ItemEntity
 
 
 class SaveManager:
     def __init__(self, chunk_manager: ChunkManager):
         self.chunk_manager = chunk_manager
+        self.world_dir = Path()
+        self.info_dir = Path()
+        self._refresh_world_paths()
 
-        self.world_dir = config.BASE_DIR / "saves" / config.CURRENT_WORLD / "chunks"
+    def _refresh_world_paths(self) -> None:
         self.info_dir = config.BASE_DIR / "saves" / config.CURRENT_WORLD
+        self.world_dir = self.info_dir / "chunks"
 
     # 儲存
     def save_world(self, player: Player, world: WorldManager):
@@ -30,6 +36,7 @@ class SaveManager:
         self.save_level(player, world)
 
     def save_level(self, player: Player, world: WorldManager):
+        self._refresh_world_paths()
         self.info_dir.mkdir(parents=True, exist_ok=True)
         level_data = {
             "seed": config.WORLD_SEED,
@@ -47,10 +54,12 @@ class SaveManager:
             },
             "furnaces": {self._pos_to_key(pos): state.to_dict() for pos, state in world.furnaces.items()},
             "chests": {self._pos_to_key(pos): state.to_dict() for pos, state in world.chests.items()},
+            "item_entities": [entity.to_dict() for entity in world.entity_manager.get_entities_by_type(ItemEntity)],
         }
         self._write_json(self.level_path(), level_data, indent=4)
 
     def save_loaded_chunks(self):
+        self._refresh_world_paths()
         self.world_dir.mkdir(parents=True, exist_ok=True)
         for index, chunk in self.chunk_manager.chunks.items():
             if not chunk.is_dirty:
@@ -103,6 +112,9 @@ class SaveManager:
             player._update_display_rect()
             world.furnaces.clear()
             world.chests.clear()
+            world.entity_manager.entities = [
+                entity for entity in world.entity_manager.entities if not isinstance(entity, ItemEntity)
+            ]
             return False
 
         try:
@@ -173,6 +185,23 @@ class SaveManager:
         world.furnaces.update(
             {self._key_to_pos(key): FurnaceState.from_dict(state_dict) for key, state_dict in level_data.get("furnaces", {}).items()}
         )
+
+        world.entity_manager.entities = [
+            entity for entity in world.entity_manager.entities if not isinstance(entity, ItemEntity)
+        ]
+        saved_items = level_data.get("item_entities", [])
+        if isinstance(saved_items, list):
+            for item_data in saved_items:
+                if not isinstance(item_data, dict):
+                    continue
+                try:
+                    item_count = int(item_data.get("count", 0))
+                    item_age = float(item_data.get("age", 0.0))
+                    if item_count <= 0 or not math.isfinite(item_age) or item_age >= ItemEntity.MAX_AGE_SECONDS:
+                        continue
+                    world.entity_manager.add(ItemEntity.from_dict(item_data, player, world.assets))
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
 
         world.chests.clear()
         world.chests.update(
@@ -271,9 +300,11 @@ class SaveManager:
         return armor
 
     def chunk_path(self, chunk_x):
+        self._refresh_world_paths()
         return self.world_dir / f"chunk_{chunk_x}.json"
 
     def level_path(self):
+        self._refresh_world_paths()
         return self.info_dir / "level.json"
 
     @staticmethod

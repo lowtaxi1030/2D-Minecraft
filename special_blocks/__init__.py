@@ -1,10 +1,12 @@
 from .chest import Chest
 from .crafting_table import CraftingTable
-from .furnace import Furnace
+from .furnace import BlastFurnace, Furnace, Smoker
 
 SPECIAL_BLOCKS = {
     "crafting_table": CraftingTable,
     "furnace": Furnace,
+    "blast_furnace": BlastFurnace,
+    "smoker": Smoker,
     "chest": Chest,
     # 做好後陸續加入
     # "bed": Bed,

@@ -13,14 +13,14 @@ RAW_BLOCK_DROPS = {
     },
     "$material_leaves": {
         "material_group": "wood_planks",
-        "$material_sapling": 10,
+        "$material_sapling": 8,
         "stick": 4,
         "apple": 1,
         None: 25,
     },
     "$material_leaves_fast": {
         "material_group": "wood_planks",
-        "$material_sapling": 10,
+        "$material_sapling": 8,
         "stick": 4,
         "apple": 1,
         None: 25,
@@ -66,7 +66,7 @@ def expand_material_drops(pattern: str, drops_data: dict) -> dict[str, dict]:
     pattern = "$material_leaves"
     drops_data = {
         "material_group": "wood_planks",
-        "drops": {"$material_sapling": 10, "stick": 4, "apple": 1, None: 25}
+        "drops": {"$material_sapling": 8, "stick": 4, "apple": 1, None: 25}
     }
     """
     group_name = drops_data["material_group"]

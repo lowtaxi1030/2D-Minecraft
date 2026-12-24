@@ -1,186 +1,158 @@
 from __future__ import annotations
 
-# from typing import TYPE_CHECKING
+from typing import TypeAlias
 
-# if TYPE_CHECKING:
-#     from player import Player
-#     from world_manager import World
-
-
-class ShapeRecipe:
-    def __init__(self, ingredients: dict[str, int], shape: list[list[None | str]], result_type: str, result_count: int):
-        self.ingredients = ingredients  # ex. {"stone": 3, "stick": 2}  # 材料
-        self.shape = self._trim_shape(shape)  # 合成形狀
-        self.result = {"type": result_type, "count": result_count}  # ex. {"type": "stone_pickaxe", "count": 1}  # 成品
-
-    def can_craft(self, crafting_grid: CraftingGrid) -> bool:
-        grid_ingredients = crafting_grid.get_ingredients()
-        for item, quantity in self.ingredients.items():
-            if grid_ingredients.get(item, 0) < quantity:
-                return False
-        if crafting_grid.get_trimmed_shape() != self.shape:
-            return False
-        return True
-
-    def craft(self, crafting_grid: CraftingGrid) -> dict[str, int] | None:
-        if not self.can_craft(crafting_grid):
-            return None
-
-        crafting_grid.consume_recipe_materials()
-
-        return self.result.copy()
-
-    def _trim_shape(self, shape: list[list[str | None]]) -> list[list[str | None]]:
-        items_pos = []
-        # 1. 遍歷傳進來的 shape 矩陣，找出所有非 None 物品的位置 (r, c)
-        for r in range(len(shape)):
-            for c in range(len(shape[r])):
-                if shape[r][c] is not None:
-                    items_pos.append((r, c))
-
-        if not items_pos:
-            return []
-
-        # 2. 算出最小與最大的列 (r)、行 (c) 邊界
-        min_r = min(r for r, c in items_pos)
-        max_r = max(r for r, c in items_pos)
-        min_c = min(c for r, c in items_pos)
-        max_c = max(c for r, c in items_pos)
-
-        # 3. 根據邊界裁切陣列
-        trimmed_shape = []
-        for r in range(min_r, max_r + 1):
-            row = []
-            for c in range(min_c, max_c + 1):
-                # shape[r][c] 本身就是字串或 None，直接加入即可！
-                row.append(shape[r][c])
-            trimmed_shape.append(row)
-
-        return trimmed_shape
-
-
-class ShapelessRecipe:
-    def __init__(self, ingredients, result_type, result_count):
-        self.ingredients = ingredients
-        self.result = {"type": result_type, "count": result_count}
-
-
-class CraftingManager:
-    def __init__(self):
-        self.recipes: list[ShapeRecipe] = []  # 石鎬 Recipe、火把 Recipe、熔爐 Recipe等
-
-    def add_recipe(self, recipe: ShapeRecipe):
-        self.recipes.append(recipe)
-
-    def get_recipe(self, ingredients: dict[str, int], crafting_grid) -> ShapeRecipe | None:
-        for recipe in self.recipes:
-            # 1. 先比對材料「種類」是否完全一致（避免多放雜物）
-            if recipe.ingredients.keys() != ingredients.keys():
-                continue
-
-            # 2. 再檢查每一種材料的「數量」是否都足夠 (>=)
-            is_enough = recipe.can_craft(crafting_grid)
-
-            # 3. 如果種類對、數量也夠，就代表找到正確配方了！
-            if is_enough:
-                return recipe
-
-        return None
-
-    def craft(self, ingredients, crafting_grid, is_preview=False):
-        recipe = self.get_recipe(ingredients, crafting_grid)
-        if not recipe:
-            return None
-
-        if crafting_grid.get_trimmed_shape() != recipe.shape:
-            return None
-
-        # 如果只是預覽，只回傳成品資料，不做任何扣除與生成
-        if is_preview:
-            # 1. 找出合成盤上所有非空格子的最小物品數量（即最大可合成次數）
-            counts = [item["count"] for row in crafting_grid.grid for item in row if item is not None]
-            max_crafts = min(counts) if counts else 1
-
-            # 2. 複製一份成品資料，並把數量乘上 max_crafts（最大不超過 64）
-            preview_result = recipe.result.copy()
-            preview_result["count"] = min(64, preview_result["count"] * max_crafts)
-
-            return preview_result
-
-        # 如果不是預覽（實際點擊），執行真正的合成邏輯
-        return recipe.craft(crafting_grid)
+ItemStack: TypeAlias = dict[str, str | int]
+CraftShape: TypeAlias = list[list[str | None]]
 
 
 class CraftingGrid:
-    def __init__(self, width, height):
+    def __init__(self, width: int, height: int) -> None:
         self.width = width
         self.height = height
-        self.grid: list[list[dict[str, int] | None]] = [[None for _ in range(width)] for _ in range(height)]
+        self.grid: list[list[ItemStack | None]] = [[None for _ in range(width)] for _ in range(height)]
 
-    def get(self, index: int) -> dict[str, int] | None:
-        row = index // self.width
-        col = index % self.width
+    def get(self, index: int) -> ItemStack | None:
+        row, col = divmod(index, self.width)
         return self.grid[row][col]
 
-    def get_ingredients(self) -> dict[str, int]:
-        ingredients = {}
-        for row in range(self.height):
-            for col in range(self.width):
-                item = self.grid[row][col]
-                if item is not None:
-                    item_type = item["type"]
-                    count = item["count"]
-                    ingredients[item_type] = ingredients.get(item_type, 0) + count
-        return ingredients
-
-    def set(self, index: int, item: dict[str, int] | None):
-        row = index // self.width
-        col = index % self.width
+    def set(self, index: int, item: ItemStack | None) -> None:
+        row, col = divmod(index, self.width)
         self.grid[row][col] = item
 
-    def consume_recipe_materials(self):  # , recipe: Recipe
-        """依據配方需求扣除合成盤裡的材料"""
-        # 簡單版（例如 2x2 合成中，凡是有材料的格子數量各自 -1）
-        for row in range(self.height):
-            for col in range(self.width):
-                item = self.grid[row][col]
-                if item is None:
-                    continue
-                item["count"] -= 1
-                if item["count"] <= 0:
-                    self.grid[row][col] = None
+    def get_ingredients(self) -> dict[str, int]:
+        ingredients: dict[str, int] = {}
+        for row in self.grid:
+            for item in row:
+                if item is not None:
+                    item_type = str(item["type"])
+                    ingredients[item_type] = ingredients.get(item_type, 0) + int(item["count"])
+        return ingredients
 
-    def get_trimmed_shape(self) -> list[list[str | None]]:
-        """
-        將合成盤四周無物品的行列裁切掉，只留下物品占據的最小二維陣列。
-        例如：
-        [None, "oak_log"]
-        [None,   None  ]
-        裁切後回傳：
-        [["oak_log"]]
-        """
-        items_pos = []
-        for r in range(self.height):
-            for c in range(self.width):
-                if self.grid[r][c] is not None:
-                    items_pos.append((r, c))
-
-        if not items_pos:
+    def get_trimmed_shape(self) -> CraftShape:
+        occupied = [
+            (row_index, col_index)
+            for row_index, row in enumerate(self.grid)
+            for col_index, item in enumerate(row)
+            if item is not None
+        ]
+        if not occupied:
             return []
 
-        # 找出物品占據的最小與最大行列 index
-        min_r = min(r for r, c in items_pos)
-        max_r = max(r for r, c in items_pos)
-        min_c = min(c for r, c in items_pos)
-        max_c = max(c for r, c in items_pos)
+        min_row = min(row for row, _ in occupied)
+        max_row = max(row for row, _ in occupied)
+        min_col = min(col for _, col in occupied)
+        max_col = max(col for _, col in occupied)
+        return [
+            [
+                str(item["type"]) if item is not None else None
+                for item in self.grid[row][min_col : max_col + 1]
+            ]
+            for row in range(min_row, max_row + 1)
+        ]
 
-        # 根據邊界擷取形狀（只記錄 type 名稱）
-        trimmed_shape = []
-        for r in range(min_r, max_r + 1):
-            row = []
-            for c in range(min_c, max_c + 1):
-                item = self.grid[r][c]
-                row.append(item["type"] if item is not None else None)
-            trimmed_shape.append(row)
+    def consume_recipe_materials(self) -> None:
+        for row_index, row in enumerate(self.grid):
+            for col_index, item in enumerate(row):
+                if item is None:
+                    continue
+                item["count"] = int(item["count"]) - 1
+                if int(item["count"]) <= 0:
+                    self.grid[row_index][col_index] = None
 
-        return trimmed_shape
+
+class ShapeRecipe:
+    def __init__(
+        self,
+        ingredients: dict[str, int],
+        shape: CraftShape,
+        result_type: str,
+        result_count: int,
+    ) -> None:
+        self.ingredients = ingredients
+        self.shape = self._trim_shape(shape)
+        self.result: ItemStack = {"type": result_type, "count": result_count}
+
+    def can_craft(self, crafting_grid: CraftingGrid) -> bool:
+        grid_ingredients = crafting_grid.get_ingredients()
+        return (
+            grid_ingredients.keys() == self.ingredients.keys()
+            and all(grid_ingredients[item] >= count for item, count in self.ingredients.items())
+            and crafting_grid.get_trimmed_shape() == self.shape
+        )
+
+    def craft(self, crafting_grid: CraftingGrid) -> ItemStack | None:
+        if not self.can_craft(crafting_grid):
+            return None
+        crafting_grid.consume_recipe_materials()
+        return self.result.copy()
+
+    @staticmethod
+    def _trim_shape(shape: CraftShape) -> CraftShape:
+        occupied = [
+            (row, col)
+            for row, values in enumerate(shape)
+            for col, value in enumerate(values)
+            if value is not None
+        ]
+        if not occupied:
+            return []
+        min_row = min(row for row, _ in occupied)
+        max_row = max(row for row, _ in occupied)
+        min_col = min(col for _, col in occupied)
+        max_col = max(col for _, col in occupied)
+        return [
+            shape[row][min_col : max_col + 1]
+            for row in range(min_row, max_row + 1)
+        ]
+
+
+class ShapelessRecipe:
+    def __init__(self, ingredients: dict[str, int], result_type: str, result_count: int) -> None:
+        self.ingredients = ingredients
+        self.result: ItemStack = {"type": result_type, "count": result_count}
+
+    def can_craft(self, crafting_grid: CraftingGrid) -> bool:
+        available = crafting_grid.get_ingredients()
+        return all(available.get(item, 0) >= count for item, count in self.ingredients.items())
+
+    def craft(self, crafting_grid: CraftingGrid) -> ItemStack | None:
+        if not self.can_craft(crafting_grid):
+            return None
+        crafting_grid.consume_recipe_materials()
+        return self.result.copy()
+
+
+Recipe: TypeAlias = ShapeRecipe | ShapelessRecipe
+
+
+class CraftingManager:
+    def __init__(self) -> None:
+        self.recipes: list[Recipe] = []
+
+    def add_recipe(self, recipe: Recipe) -> None:
+        self.recipes.append(recipe)
+
+    def get_recipe(self, ingredients: dict[str, int], crafting_grid: CraftingGrid) -> Recipe | None:
+        for recipe in self.recipes:
+            if recipe.ingredients.keys() != ingredients.keys():
+                continue
+            if recipe.can_craft(crafting_grid):
+                return recipe
+        return None
+
+    def craft(
+        self,
+        ingredients: dict[str, int],
+        crafting_grid: CraftingGrid,
+        is_preview: bool = False,
+    ) -> ItemStack | None:
+        recipe = self.get_recipe(ingredients, crafting_grid)
+        if recipe is None:
+            return None
+        if is_preview:
+            counts = [int(item["count"]) for row in crafting_grid.grid for item in row if item is not None]
+            result = recipe.result.copy()
+            result["count"] = min(64, int(result["count"]) * (min(counts) if counts else 1))
+            return result
+        return recipe.craft(crafting_grid)

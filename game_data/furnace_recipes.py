@@ -1,21 +1,28 @@
+from __future__ import annotations
+
+from typing import Any
+
 import config
 from game_data import materials as m
 
-RAW_FURNACE_RECIPES = [
+RAW_FURNACE_RECIPES: list[dict[str, Any]] = [
     {
         "input": "raw_iron",
+        "category": "ore",
         "result_type": "iron_ingot",
         "result_count": 1,
         "cook_time": 600,
     },
     {
         "input": "raw_gold",
+        "category": "ore",
         "result_type": "gold_ingot",
         "result_count": 1,
         "cook_time": 600,
     },
     {
         "input": "raw_copper",
+        "category": "ore",
         "result_type": "copper_ingot",
         "result_count": 1,
         "cook_time": 600,
@@ -45,9 +52,16 @@ RAW_FURNACE_RECIPES = [
         "result_count": 1,
         "cook_time": 600,
     },
+    {"input": "beef", "category": "food", "result_type": "cooked_beef", "result_count": 1, "cook_time": 600},
+    {"input": "porkchop", "category": "food", "result_type": "cooked_porkchop", "result_count": 1, "cook_time": 600},
+    {"input": "chicken", "category": "food", "result_type": "cooked_chicken", "result_count": 1, "cook_time": 600},
+    {"input": "mutton", "category": "food", "result_type": "cooked_mutton", "result_count": 1, "cook_time": 600},
+    {"input": "rabbit", "category": "food", "result_type": "cooked_rabbit", "result_count": 1, "cook_time": 600},
+    {"input": "cod", "category": "food", "result_type": "cooked_cod", "result_count": 1, "cook_time": 600},
+    {"input": "salmon", "category": "food", "result_type": "cooked_salmon", "result_count": 1, "cook_time": 600},
 ]
 
-def expand_furnace_recipe(recipe: dict) -> list[dict]:
+def expand_furnace_recipe(recipe: dict[str, Any]) -> list[dict[str, Any]]:
     group_name = recipe["material_group"]
     materials = m.MATERIAL_GROUPS[group_name]  #[cite: 6]
 
@@ -69,12 +83,13 @@ def expand_furnace_recipe(recipe: dict) -> list[dict]:
                 "result_type": result_type,
                 "result_count": recipe["result_count"],
                 "cook_time": recipe.get("cook_time", 600),
+                "category": recipe.get("category", "misc"),
             }
         )
 
     return expanded_recipes
 
-FURNACE_RECIPES = {}
+FURNACE_RECIPES: dict[str, dict[str, Any]] = {}
 
 for recipe in RAW_FURNACE_RECIPES:
     if "material_group" in recipe:
@@ -85,7 +100,7 @@ for recipe in RAW_FURNACE_RECIPES:
         # 一般單一配方 (例如 stone -> smooth_stone)
         FURNACE_RECIPES[recipe["input"]] = recipe
 
-FURNACE_FUELS = {
+FURNACE_FUELS: dict[str, int] = {
     "coal": 4800,
     "charcoal": 4800,
     "stick": 30,
@@ -94,6 +109,15 @@ FURNACE_FUELS = {
 }
 
 
-def get_recipe(item_type: str):
+def get_recipe(item_type: str, machine_type: str = "furnace") -> dict[str, Any] | None:
     """根據輸入物品類型，取得對應的熔爐配方；若無配方則回傳 None"""
-    return FURNACE_RECIPES.get(item_type)
+    recipe = FURNACE_RECIPES.get(item_type)
+    if recipe is None:
+        return None
+
+    category = recipe.get("category", "misc")
+    if machine_type == "blast_furnace":
+        return {**recipe, "cook_time": max(1, recipe.get("cook_time", 600) // 2)} if category == "ore" else None
+    if machine_type == "smoker":
+        return {**recipe, "cook_time": max(1, recipe.get("cook_time", 600) // 2)} if category == "food" else None
+    return recipe

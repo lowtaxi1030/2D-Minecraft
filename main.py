@@ -1,4 +1,5 @@
 import os
+import random
 import time
 
 import opensimplex
@@ -14,6 +15,7 @@ from blocks import register_blocks
 from blocks.registry import BlockRegistry
 from chunk_manager import ChunkManager
 from craft_manager import CraftingManager
+from entity.passive.animal import PassiveAnimal
 from entity.player import Player
 from environment_systems import EnvironmentSystems
 from fluid_manager import FluidManager
@@ -57,6 +59,38 @@ environment_systems = EnvironmentSystems(chunk_manager.chunks)
 fluid_manager = FluidManager(chunk_manager.chunks)
 for chunk_x, chunk in chunk_manager.chunks.items():
     fluid_manager.register_chunk_fluids(chunk_x, chunk)
+
+
+def switch_world(world_name: str) -> None:
+    global save, fluid_manager, environment_systems, last_chunk, autosave_timer
+
+    save.save_world(player, world)
+    config.CURRENT_WORLD = world_name
+    chunk_manager.chunks.clear()
+    chunk_manager.pending_chunk_changes.clear()
+    world.animal_spawned_chunks.clear()
+    world.animal_spawn_timer = 0.0
+    world.entity_manager.entities = [
+        entity for entity in world.entity_manager.entities if not isinstance(entity, PassiveAnimal)
+    ]
+    save = save_manager.SaveManager(chunk_manager)
+    if not save.level_path().exists():
+        config.WORLD_SEED = random.randint(0, 999999)
+    save.load_world(player, world)
+
+    fluid_manager = FluidManager(chunk_manager.chunks)
+    for chunk_x, chunk in chunk_manager.chunks.items():
+        fluid_manager.register_chunk_fluids(chunk_x, chunk)
+    environment_systems = EnvironmentSystems(chunk_manager.chunks)
+
+    game_camera.scroll_x = player.rect.centerx
+    game_camera.scroll_y = 0
+    game_camera.offset_x = 0
+    game_camera.offset_y = 0
+    last_chunk = None
+    autosave_timer = 0.0
+    config.pause_background = None
+    config.game_state = "PLAYING"
 
 crafting_recipes.register_recipes(crafting_manager)
 # print("Recipes registered:", len(crafting_manager.recipes))
@@ -177,6 +211,8 @@ while config.running:
             screen.fill(tool.Colors.CYAN)  # 或者用一個預設背景顏色
         ui.update(events, player, fps, mouse_pos, mouse_buttons, game_camera, world, chunk_manager)
         ui.draw(screen, player)
+        if selected_world := ui.menu_manager.take_world_selection():
+            switch_world(selected_world)
 
     for event in events:
         if event.type == pygame.VIDEORESIZE:

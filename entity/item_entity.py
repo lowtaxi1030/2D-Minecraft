@@ -3,10 +3,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from asset_manager import AssetManager
     from chunk_manager import ChunkManager
     from contextes import DrawContext, UpdateContext
     from entity.player import Player
 import random
+from typing import Any
 
 import pygame
 
@@ -17,7 +19,17 @@ from .entity import Entity
 
 
 class ItemEntity(Entity):
-    def __init__(self, item: dict[str, int], x, y, spawn_reason: str, player: Player, img: pygame.Surface):
+    MAX_AGE_SECONDS = 300.0
+
+    def __init__(
+        self,
+        item: config.Item,
+        x: int | float,
+        y: int | float,
+        spawn_reason: str,
+        player: Player,
+        img: pygame.Surface,
+    ) -> None:
         """
         直接傳入方塊的左上角座標，至中由本身自行處理\n
         spawn_reason 可以是：\n
@@ -32,10 +44,10 @@ class ItemEntity(Entity):
         """
         self.spawn_reason = spawn_reason
 
-        self.item_type = item["type"]
-        self.count = item["count"]
+        self.item_type: str = str(item["type"])
+        self.count: int = int(item["count"])
 
-        self.age = 0
+        self.age: float = 0.0
 
         self.size = config.BLOCK_SIZE * 0.6
         offset = (config.BLOCK_SIZE - self.size) / 2
@@ -68,7 +80,7 @@ class ItemEntity(Entity):
 
         self._init_spawn_reason(player)
 
-    def _init_spawn_reason(self, player):
+    def _init_spawn_reason(self, player: Player) -> None:
         match self.spawn_reason:
             case "drop":
                 self._init_drop(player)
@@ -96,51 +108,54 @@ class ItemEntity(Entity):
 
     """各種初始化函式"""
 
-    def _init_drop(self, player: Player):
+    def _init_drop(self, player: Player) -> None:
         self.pickup_delay = 60
 
         self.vel_x = player.facing * 15
         self.vel_y = -4
 
-    def _init_inv_drop(self, player: Player):
+    def _init_inv_drop(self, player: Player) -> None:
         self.pickup_delay = 120
 
         self.vel_x = player.facing * 25
         self.vel_y = -5
 
-    def _init_break(self):
+    def _init_break(self) -> None:
         speed = random.randint(5, 10)
         self.vel_x = random.choice([speed, -speed])
         self.vel_y = -8
         self.pickup_delay = 10
 
-    def _init_craft(self, player: Player):
+    def _init_craft(self, player: Player) -> None:
         self.pickup_delay = 60
 
         self.vel_x = player.facing * 15
         self.vel_y = -4
 
-    def _init_death(self):
+    def _init_death(self) -> None:
         self.pickup_delay = 60
 
         speed = random.randint(5, 18)
         self.vel_x = random.choice([speed, -speed])
         self.vel_y = -4
 
-    def _init_mob(self):
+    def _init_mob(self) -> None:
         pass
 
-    def _init_container(self):
+    def _init_container(self) -> None:
         speed = random.randint(2, 5)
         self.vel_x = random.choice([speed, -speed])
         self.vel_y = -3
-        self.pickup_delay = 60
+        self.pickup_delay = 0
 
-    def _init_command(self):
+    def _init_command(self) -> None:
         pass
 
-    def update(self, context: UpdateContext, dt: float):
-        self.age += 1
+    def update(self, context: UpdateContext, dt: float) -> None:
+        self.age += max(0.0, dt)
+        if self.age >= self.MAX_AGE_SECONDS:
+            self.remove = True
+            return
 
         if self.pickup_delay > 0:
             self.pickup_delay -= 1
@@ -377,20 +392,65 @@ class ItemEntity(Entity):
                     self.move_remainder_y = 0.0
                     self.water_velocity_y = 0.0
 
-    def draw(self, context: DrawContext):
+    def draw(self, context: DrawContext) -> None:
         draw_rect = self.rect.copy()
         draw_rect.x -= context.camera.scroll_x
         draw_rect.y -= context.camera.scroll_y
         if self.is_grounded and not self.is_in_water and not self.is_attracting:
-            float_y = tool.float_offset(self.age, speed=10, offset=-15)
+            float_y = tool.float_offset(self.age * 60, speed=10, offset=-15)
             draw_rect.y += float_y
 
         context.screen.blit(self.image, draw_rect.topleft)
 
     """外部用函式"""
 
-    def pick_up(self):
+    def pick_up(self) -> None:
         self.remove = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "type": self.item_type,
+            "count": self.count,
+            "x": self.rect.x,
+            "y": self.rect.y,
+            "vel_x": self.vel_x,
+            "vel_y": self.vel_y,
+            "age": self.age,
+            "pickup_delay": self.pickup_delay,
+            "spawn_reason": self.spawn_reason,
+            "is_in_water": self.is_in_water,
+            "was_in_water": self.was_in_water,
+            "water_velocity_x": self.water_velocity_x,
+            "water_velocity_y": self.water_velocity_y,
+            "move_remainder_x": self.move_remainder_x,
+            "move_remainder_y": self.move_remainder_y,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], player: Player, assets: AssetManager) -> ItemEntity:
+        item_type = data["type"]
+        x = float(data["x"])
+        y = float(data["y"])
+        entity = cls(
+            {"type": item_type, "count": int(data["count"])},
+            x,
+            y,
+            str(data.get("spawn_reason", "command")),
+            player,
+            assets.block(item_type),
+        )
+        entity.rect.topleft = (round(x), round(y))
+        entity.age = max(0.0, float(data.get("age", 0.0)))
+        entity.pickup_delay = max(0, int(data.get("pickup_delay", 0)))
+        entity.vel_x = float(data.get("vel_x", 0.0))
+        entity.vel_y = float(data.get("vel_y", 0.0))
+        entity.is_in_water = bool(data.get("is_in_water", False))
+        entity.was_in_water = bool(data.get("was_in_water", entity.is_in_water))
+        entity.water_velocity_x = float(data.get("water_velocity_x", 0.0))
+        entity.water_velocity_y = float(data.get("water_velocity_y", 0.0))
+        entity.move_remainder_x = float(data.get("move_remainder_x", 0.0))
+        entity.move_remainder_y = float(data.get("move_remainder_y", 0.0))
+        return entity
 
     """判斷函式"""
 

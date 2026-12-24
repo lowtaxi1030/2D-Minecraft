@@ -31,12 +31,22 @@ class HomeMenu(BaseMenu):
             pos=(self.center_x, config.current_height // 2 + 10),
             text_colors=ui.StateGroup(tool.Colors.WHITE, tool.Colors.MC_YELLOW),
         )
-        self.all_uis = [self.title, self.start_button]
+        self.select_world_button = ui.ImageTextButton(
+            name="select_world",
+            text="Select World",
+            image=self.assets.setting_button_img,
+            pos=(self.center_x, config.current_height // 2 + 70),
+            text_colors=ui.StateGroup(tool.Colors.WHITE, tool.Colors.MC_YELLOW),
+        )
+        self.all_uis = [self.title, self.start_button, self.select_world_button]
 
     def layout(self):
         self.title.pos = (0, config.current_height // 2 - 100)
         self.start_button.rect.center = (self.center_x, config.current_height // 2 + 10)
+        self.select_world_button.rect.center = (self.center_x, config.current_height // 2 + 70)
 
     def _handle_event(self, events, **kwargs):
         if self.start_button.is_clicked:
             config.game_state = "PLAYING"
+        if self.select_world_button.is_clicked:
+            config.game_state = "SAVE_SELECT"
